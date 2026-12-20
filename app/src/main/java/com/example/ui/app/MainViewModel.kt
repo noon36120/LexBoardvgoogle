@@ -28,9 +28,12 @@ import com.example.model.ShiftState
 import com.example.model.VoiceEngineDescriptor
 import com.example.model.VoiceModelPreset
 import com.example.model.VoiceOperationMode
+import com.example.model.VoiceTrainingState
+import com.example.model.VoiceTrainingTake
 import com.example.model.VoiceUiState
 import com.example.model.WritingProfile
 import com.example.voice.VoiceEngineManager
+import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -113,6 +116,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _showOnlineConsentDialog = MutableStateFlow(false)
   val showOnlineConsentDialog: StateFlow<Boolean> = _showOnlineConsentDialog.asStateFlow()
+
+  private val _voiceTrainingState = MutableStateFlow(VoiceTrainingState())
+  val voiceTrainingState: StateFlow<VoiceTrainingState> = _voiceTrainingState.asStateFlow()
 
   val clipboardEntries: StateFlow<List<ClipboardEntry>> = clipboardRepository.entries
   val installedModels: StateFlow<List<InstalledVoiceModel>> = voiceEngineManager.modelRepository.installedModels
@@ -684,6 +690,341 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       preferences.update { it.copy(voiceAliases = it.voiceAliases - cleanHeard) }
     }
     reprocessActiveVoiceResult(_settings.value.copy(voiceAliases = nextAliases))
+  }
+
+  // --- Multi-take voice alias pronunciation training ---
+
+  fun openVoiceTraining(initialTarget: String = "") {
+    val (activeEngine, _) = voiceEngineManager.resolveActiveEngine(_settings.value)
+    val modelSuffix = if (activeEngine.id == "whisper_cpp") {
+      voiceEngineManager.bestWhisperModelPath(_selectedModelFileName.value)
+        ?.let { " · ${java.io.File(it).name}" }
+        .orEmpty()
+    } else {
+      ""
+    }
+    _voiceTrainingState.value = VoiceTrainingState(
+      isOpen = true,
+      targetTerm = initialTarget.trim(),
+      engineLabel = "${activeEngine.name}$modelSuffix",
+      statusMessage = "Prêt. Prononcez le mot plusieurs fois (prise par prise ou séparé par des pauses).",
+    )
+  }
+
+  fun closeVoiceTraining() {
+    if (_voiceTrainingState.value.isListening || _voiceTrainingState.value.isProcessing) {
+      voiceEngineManager.androidSpeechEngine.cancel()
+      voiceEngineManager.whisperEngine.cancel()
+    }
+    _voiceTrainingState.value = VoiceTrainingState()
+  }
+
+  fun updateVoiceTrainingTarget(target: String) {
+    _voiceTrainingState.value = _voiceTrainingState.value.copy(targetTerm = target)
+  }
+
+  fun toggleVoiceTrainingProtectTarget(protect: Boolean) {
+    _voiceTrainingState.value = _voiceTrainingState.value.copy(alsoProtectTarget = protect)
+  }
+
+  fun toggleVoiceTrainingTake(takeId: String) {
+    _voiceTrainingState.value = _voiceTrainingState.value.copy(
+      takes = _voiceTrainingState.value.takes.map { take ->
+        if (take.id == takeId) take.copy(selected = !take.selected) else take
+      }
+    )
+  }
+
+  fun removeVoiceTrainingTake(takeId: String) {
+    _voiceTrainingState.value = _voiceTrainingState.value.copy(
+      takes = _voiceTrainingState.value.takes.filterNot { it.id == takeId }
+    )
+  }
+
+  fun clearVoiceTrainingTakes() {
+    _voiceTrainingState.value = _voiceTrainingState.value.copy(
+      takes = emptyList(),
+      errorMessage = null,
+      statusMessage = "Liste vidée. Appuyez sur Enregistrer pour recommencer.",
+    )
+  }
+
+  fun splitVoiceTrainingTakeByWords(takeId: String) {
+    val state = _voiceTrainingState.value
+    val targetTrimmed = state.targetTerm.trim()
+    val toSplit = state.takes.firstOrNull { it.id == takeId } ?: return
+    val parts = toSplit.rawTranscript
+      .split(Regex("""\s+"""))
+      .mapNotNull { segment ->
+        val norm = normalizeHeardSegment(segment)
+        if (norm.isEmpty()) null else norm to segment.trim()
+      }
+    if (parts.size <= 1) return
+
+    val updated = state.takes.filterNot { it.id == takeId }.toMutableList()
+    for ((norm, raw) in parts) {
+      val idx = updated.indexOfFirst { it.heardNormalized == norm }
+      if (idx >= 0) {
+        val existing = updated[idx]
+        updated[idx] = existing.copy(count = existing.count + toSplit.count)
+      } else {
+        updated += VoiceTrainingTake(
+          id = UUID.randomUUID().toString(),
+          heardNormalized = norm,
+          rawTranscript = raw,
+          count = toSplit.count,
+          selected = !raw.equals(targetTrimmed, ignoreCase = false),
+        )
+      }
+    }
+    _voiceTrainingState.value = state.copy(
+      takes = updated,
+      statusMessage = "${parts.size} variantes extraites de « ${toSplit.heardNormalized} ».",
+    )
+  }
+
+  fun startOrStopVoiceTrainingRecording(hasMicPermission: Boolean) {
+    val current = _voiceTrainingState.value
+    if (current.isListening) {
+      if (voiceEngineManager.whisperEngine.isActive()) {
+        voiceEngineManager.whisperEngine.stopRecording()
+      } else {
+        voiceEngineManager.androidSpeechEngine.stopListening()
+      }
+      return
+    }
+    if (current.isProcessing) return
+    if (current.targetTerm.isBlank()) {
+      _voiceTrainingState.value = current.copy(errorMessage = "Entrez d'abord le mot cible à entraîner.")
+      return
+    }
+    if (!hasMicPermission) {
+      _voiceTrainingState.value = current.copy(errorMessage = "Permission microphone requise pour enregistrer.")
+      return
+    }
+
+    val currentSettings = _settings.value
+    if (currentSettings.voiceOperationMode == VoiceOperationMode.ONLINE &&
+      (currentSettings.localOnlyPrivacy || !currentSettings.remoteAudioConsentGranted)
+    ) {
+      _showOnlineConsentDialog.value = true
+      return
+    }
+
+    // Avoid overlapping with main dictation test bench
+    if (_voiceState.value is VoiceUiState.Listening) {
+      voiceEngineManager.androidSpeechEngine.cancel()
+      voiceEngineManager.whisperEngine.cancel()
+      _voiceState.value = VoiceUiState.Idle
+    }
+
+    val (activeEngine, _) = voiceEngineManager.resolveActiveEngine(currentSettings)
+    if (activeEngine.id == "whisper_cpp") {
+      val modelPath = voiceEngineManager.bestWhisperModelPath(_selectedModelFileName.value)
+      if (modelPath != null) {
+        val fileName = java.io.File(modelPath).name
+        val label = "${activeEngine.name} · $fileName"
+        _voiceTrainingState.value = current.copy(
+          isListening = true,
+          isProcessing = false,
+          engineLabel = label,
+          errorMessage = null,
+          statusMessage = "Écoute Whisper… dites « ${current.targetTerm.trim()} » puis appuyez sur Arrêter.",
+        )
+        voiceEngineManager.whisperEngine.startRecordingAndTranscribe(
+          modelPath = modelPath,
+          languageMode = currentSettings.languageMode,
+          englishVariant = currentSettings.englishVariant,
+          onPartial = { status ->
+            val st = _voiceTrainingState.value
+            if (st.isOpen && st.isListening) {
+              _voiceTrainingState.value = st.copy(statusMessage = status)
+            }
+          },
+          onRmsChanged = { rms ->
+            val st = _voiceTrainingState.value
+            if (st.isOpen && st.isListening) {
+              _voiceTrainingState.value = st.copy(rmsDb = rms)
+            }
+          },
+          onProcessing = {
+            val st = _voiceTrainingState.value
+            if (st.isOpen) {
+              _voiceTrainingState.value = st.copy(
+                isListening = false,
+                isProcessing = true,
+                statusMessage = "Transcription brute en cours avec $fileName…",
+              )
+            }
+          },
+          onFinal = { raw, durationMs ->
+            appendTrainingTranscript(raw, durationMs)
+          },
+          onError = { message ->
+            val st = _voiceTrainingState.value
+            if (st.isOpen) {
+              _voiceTrainingState.value = st.copy(
+                isListening = false,
+                isProcessing = false,
+                errorMessage = message,
+                statusMessage = "",
+              )
+            }
+          },
+        )
+        return
+      }
+    }
+
+    val preferred = voiceEngineManager.availableEngines(currentSettings)
+      .firstOrNull { it.id == currentSettings.selectedVoiceEngineId }
+    val displayEngineName = if (preferred != null && preferred.id != activeEngine.id && !preferred.isInstalled) {
+      "${activeEngine.name} (secours : ${preferred.name})"
+    } else {
+      activeEngine.name
+    }
+
+    _voiceTrainingState.value = current.copy(
+      isListening = true,
+      isProcessing = false,
+      engineLabel = displayEngineName,
+      errorMessage = null,
+      statusMessage = "Écoute en cours… dites « ${current.targetTerm.trim()} ».",
+    )
+
+    voiceEngineManager.androidSpeechEngine.startListening(
+      languageMode = currentSettings.languageMode,
+      englishVariant = currentSettings.englishVariant,
+      preferOffline = currentSettings.localOnlyPrivacy || currentSettings.voiceOperationMode != VoiceOperationMode.ONLINE,
+      onPartial = { partial ->
+        val st = _voiceTrainingState.value
+        if (st.isOpen && st.isListening && partial.isNotBlank()) {
+          _voiceTrainingState.value = st.copy(statusMessage = "Entendu : $partial")
+        }
+      },
+      onRmsChanged = { rms ->
+        val st = _voiceTrainingState.value
+        if (st.isOpen && st.isListening) {
+          _voiceTrainingState.value = st.copy(rmsDb = rms)
+        }
+      },
+      onFinal = { raw ->
+        appendTrainingTranscript(raw, durationMs = null)
+      },
+      onError = { message ->
+        val st = _voiceTrainingState.value
+        if (st.isOpen) {
+          _voiceTrainingState.value = st.copy(
+            isListening = false,
+            isProcessing = false,
+            errorMessage = message,
+            statusMessage = "",
+          )
+        }
+      },
+    )
+  }
+
+  private fun appendTrainingTranscript(raw: String, durationMs: Long?) {
+    val st = _voiceTrainingState.value
+    if (!st.isOpen) return
+    val targetTrimmed = st.targetTerm.trim()
+    val segments = raw
+      .split(Regex("""[,.;!?\n…]+"""))
+      .mapNotNull { seg ->
+        val norm = normalizeHeardSegment(seg)
+        if (norm.isEmpty()) null else norm to seg.trim().trim('"', '\'', '«', '»', '.', ',', ';', ':', '!', '?', '…')
+      }
+
+    if (segments.isEmpty()) {
+      _voiceTrainingState.value = st.copy(
+        isListening = false,
+        isProcessing = false,
+        errorMessage = "Aucun mot détecté dans cette prise. Réessayez.",
+        statusMessage = "",
+      )
+      return
+    }
+
+    val updated = st.takes.toMutableList()
+    for ((norm, cleanRaw) in segments) {
+      val idx = updated.indexOfFirst { it.heardNormalized == norm }
+      if (idx >= 0) {
+        val existing = updated[idx]
+        updated[idx] = existing.copy(count = existing.count + 1)
+      } else {
+        updated += VoiceTrainingTake(
+          id = UUID.randomUUID().toString(),
+          heardNormalized = norm,
+          rawTranscript = cleanRaw,
+          count = 1,
+          selected = !cleanRaw.equals(targetTrimmed, ignoreCase = false),
+        )
+      }
+    }
+
+    val timing = durationMs?.let { " ($it ms)" }.orEmpty()
+    val addedLabel = if (segments.size == 1) {
+      "Prise ajoutée : « ${segments.first().first} »$timing."
+    } else {
+      "${segments.size} variantes ajoutées$timing."
+    }
+    _voiceTrainingState.value = st.copy(
+      isListening = false,
+      isProcessing = false,
+      errorMessage = null,
+      takes = updated,
+      statusMessage = "$addedLabel Enregistrez encore si vous voulez capturer d'autres prononciations.",
+    )
+  }
+
+  private fun normalizeHeardSegment(segment: String): String =
+    segment
+      .trim()
+      .trim('"', '\'', '«', '»', '.', ',', ';', ':', '!', '?', '…', '(', ')', '[', ']', '-', '–', '—')
+      .replace(Regex("""\s+"""), " ")
+      .lowercase()
+
+  fun saveVoiceTrainingAliases() {
+    val st = _voiceTrainingState.value
+    val targetTrimmed = st.targetTerm.trim()
+    if (targetTrimmed.isEmpty()) return
+
+    val toAdd = st.takes
+      .filter { it.selected && it.heardNormalized.isNotEmpty() && !it.rawTranscript.equals(targetTrimmed, ignoreCase = false) }
+      .associate { it.heardNormalized to targetTrimmed }
+
+    if (toAdd.isEmpty()) {
+      closeVoiceTraining()
+      return
+    }
+
+    val nextAliases = _settings.value.voiceAliases + toAdd
+    val nextProtected = if (st.alsoProtectTarget) {
+      _settings.value.protectedTerms + targetTrimmed
+    } else {
+      _settings.value.protectedTerms
+    }
+    viewModelScope.launch {
+      preferences.update {
+        it.copy(
+          voiceAliases = it.voiceAliases + toAdd,
+          protectedTerms = if (st.alsoProtectTarget) it.protectedTerms + targetTrimmed else it.protectedTerms,
+        )
+      }
+    }
+    reprocessActiveVoiceResult(
+      _settings.value.copy(
+        voiceAliases = nextAliases,
+        protectedTerms = nextProtected,
+      )
+    )
+    _statusBanner.value = if (toAdd.size == 1) {
+      "1 alias vocal mémorisé pour « $targetTrimmed »."
+    } else {
+      "${toAdd.size} alias vocaux mémorisés pour « $targetTrimmed »."
+    }
+    closeVoiceTraining()
   }
 
   private fun reprocessActiveVoiceResult(settings: LexBoardSettings) {

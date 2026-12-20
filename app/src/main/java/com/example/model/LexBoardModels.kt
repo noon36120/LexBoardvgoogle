@@ -289,6 +289,27 @@ sealed interface VoiceUiState {
   ) : VoiceUiState
 }
 
+data class VoiceTrainingTake(
+  val id: String,
+  val heardNormalized: String,
+  val rawTranscript: String,
+  val count: Int = 1,
+  val selected: Boolean = true,
+)
+
+data class VoiceTrainingState(
+  val isOpen: Boolean = false,
+  val targetTerm: String = "",
+  val isListening: Boolean = false,
+  val isProcessing: Boolean = false,
+  val statusMessage: String = "",
+  val engineLabel: String = "",
+  val errorMessage: String? = null,
+  val takes: List<VoiceTrainingTake> = emptyList(),
+  val alsoProtectTarget: Boolean = true,
+  val rmsDb: Float = 0f,
+)
+
 data class VoiceModelPreset(
   val id: String,
   val engineId: String,

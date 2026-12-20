@@ -89,9 +89,11 @@ fun LexBoardCompanionApp(
   val canRedo by viewModel.canRedo.collectAsStateWithLifecycle()
   val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
   val showOnlineConsent by viewModel.showOnlineConsentDialog.collectAsStateWithLifecycle()
+  val voiceTrainingState by viewModel.voiceTrainingState.collectAsStateWithLifecycle()
   val isKeyboardMinimized by KeyboardBubbleController.isMinimized.collectAsStateWithLifecycle()
 
   var pendingModelImportEngineId by remember { mutableStateOf<String?>(null) }
+  var pendingTrainingMicRequest by remember { mutableStateOf(false) }
   var showOverlayPermissionDialog by remember { mutableStateOf(false) }
 
   val modelFilePickerLauncher = rememberLauncherForActivityResult(
@@ -111,8 +113,14 @@ fun LexBoardCompanionApp(
   val micPermissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestPermission(),
   ) { granted ->
+    val forTraining = pendingTrainingMicRequest
+    pendingTrainingMicRequest = false
     if (granted) {
-      viewModel.startOrStopDictation(hasMicPermission = true)
+      if (forTraining) {
+        viewModel.startOrStopVoiceTrainingRecording(hasMicPermission = true)
+      } else {
+        viewModel.startOrStopDictation(hasMicPermission = true)
+      }
     } else {
       viewModel.showToastMessage("Permission microphone refusée — la dictée reste inactive.")
     }
@@ -124,6 +132,18 @@ fun LexBoardCompanionApp(
     if (granted) {
       viewModel.startOrStopDictation(hasMicPermission = true)
     } else {
+      pendingTrainingMicRequest = false
+      micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+  }
+
+  fun triggerTrainingRecording() {
+    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+      PackageManager.PERMISSION_GRANTED
+    if (granted) {
+      viewModel.startOrStopVoiceTrainingRecording(hasMicPermission = true)
+    } else {
+      pendingTrainingMicRequest = true
       micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
   }
@@ -212,6 +232,21 @@ fun LexBoardCompanionApp(
       showOverlayPermissionDialog = true
     }
   }
+
+  VoiceAliasTrainingDialog(
+    state = voiceTrainingState,
+    activeEngineName = activeEngineName,
+    existingAliases = settings.voiceAliases,
+    onTargetChange = viewModel::updateVoiceTrainingTarget,
+    onToggleProtectTarget = viewModel::toggleVoiceTrainingProtectTarget,
+    onStartStopRecording = ::triggerTrainingRecording,
+    onToggleTake = viewModel::toggleVoiceTrainingTake,
+    onRemoveTake = viewModel::removeVoiceTrainingTake,
+    onSplitTakeByWords = viewModel::splitVoiceTrainingTakeByWords,
+    onClearTakes = viewModel::clearVoiceTrainingTakes,
+    onSave = viewModel::saveVoiceTrainingAliases,
+    onDismiss = viewModel::closeVoiceTraining,
+  )
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val useRail = maxWidth >= 760.dp
@@ -338,6 +373,7 @@ fun LexBoardCompanionApp(
               onToggleFuzzyVoice = viewModel::toggleFuzzyVoiceCorrection,
               onAddVoiceAlias = viewModel::addVoiceAlias,
               onRemoveVoiceAlias = viewModel::removeVoiceAlias,
+              onOpenVoiceTraining = viewModel::openVoiceTraining,
               onAnalyzeText = viewModel::analyzeCustomText,
             )
 

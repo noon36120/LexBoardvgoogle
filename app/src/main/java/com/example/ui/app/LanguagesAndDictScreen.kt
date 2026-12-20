@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
@@ -31,6 +32,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -77,6 +79,7 @@ fun LanguagesAndDictScreen(
   onToggleFuzzyVoice: (Boolean) -> Unit,
   onAddVoiceAlias: (String, String) -> Unit,
   onRemoveVoiceAlias: (String) -> Unit,
+  onOpenVoiceTraining: (String) -> Unit,
   onAnalyzeText: (String) -> CorrectionReport,
   modifier: Modifier = Modifier,
 ) {
@@ -323,6 +326,7 @@ fun LanguagesAndDictScreen(
           newAliasTarget = ""
         },
         onRemove = onRemoveVoiceAlias,
+        onTrainTerm = { onOpenVoiceTraining(newAliasTarget) },
       )
 
       // Protected Terms Dictionary
@@ -398,6 +402,7 @@ private fun VoiceAliasEditorCard(
   onTargetChange: (String) -> Unit,
   onAdd: () -> Unit,
   onRemove: (String) -> Unit,
+  onTrainTerm: () -> Unit,
 ) {
   val sortedAliases = remember(aliases) { aliases.entries.sortedBy { it.key.lowercase() } }
   Surface(
@@ -413,10 +418,31 @@ private fun VoiceAliasEditorCard(
         color = LexTextPrimary,
       )
       Text(
-        text = "Remplace automatiquement les erreurs récurrentes de dictée (ex. gradol → Gradle, ragme → README). Vous pouvez aussi apprendre un mot en un appui depuis le banc de test vocal.",
+        text = "Remplace automatiquement les erreurs récurrentes de dictée (ex. gradol → Gradle, ragme → README). Vous pouvez aussi entraîner un mot en le prononçant plusieurs fois.",
         style = MaterialTheme.typography.bodyMedium,
         color = LexTextSecondary,
       )
+      OutlinedButton(
+        onClick = onTrainTerm,
+        border = BorderStroke(1.dp, LexBluePrimary),
+        modifier = Modifier.fillMaxWidth().testTag("open_voice_training_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Mic,
+          contentDescription = null,
+          tint = LexBluePrimary,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.size(8.dp))
+        Text(
+          text = if (targetValue.isNotBlank()) {
+            "Entraîner « ${targetValue.trim()} » à la voix"
+          } else {
+            "Entraîner un mot à la voix (multi-prises)"
+          },
+          color = LexBluePrimary,
+        )
+      }
       Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

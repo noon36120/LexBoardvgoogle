@@ -415,7 +415,7 @@ class VoiceModelRepository(private val context: Context) {
         instanceFollowRedirects = false
         connectTimeout = 15_000
         readTimeout = 30_000
-        setRequestProperty("User-Agent", "LexBoard-Android/0.1.8")
+        setRequestProperty("User-Agent", "LexBoard-Android/0.1.9")
       }
       val code = conn.responseCode
       if (code in listOf(301, 302, 303, 307, 308)) {
