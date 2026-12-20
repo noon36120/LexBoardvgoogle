@@ -2,6 +2,7 @@ package com.example.ui.app
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.ui.text.TextRange
@@ -15,18 +16,22 @@ import com.example.linguistics.LocalCorrectionEngine
 import com.example.model.ClipboardEntry
 import com.example.model.CorrectionReport
 import com.example.model.EnglishVariant
+import com.example.model.InstalledVoiceModel
 import com.example.model.KeyboardLayer
 import com.example.model.KeyboardPanel
 import com.example.model.LanguageMode
 import com.example.model.LexBoardSettings
 import com.example.model.MemorySnapshot
+import com.example.model.ModelDownloadState
 import com.example.model.PostDictationMode
 import com.example.model.ShiftState
 import com.example.model.VoiceEngineDescriptor
+import com.example.model.VoiceModelPreset
 import com.example.model.VoiceOperationMode
 import com.example.model.VoiceUiState
 import com.example.model.WritingProfile
 import com.example.voice.VoiceEngineManager
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,7 +87,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _canRedo = MutableStateFlow(false)
   val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
 
-  private val _shiftState = MutableStateFlow(ShiftState.ON)
+  private val _shiftState = MutableStateFlow(ShiftState.OFF)
   val shiftState: StateFlow<ShiftState> = _shiftState.asStateFlow()
 
   private val _ctrlActive = MutableStateFlow(false)
@@ -110,6 +115,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val showOnlineConsentDialog: StateFlow<Boolean> = _showOnlineConsentDialog.asStateFlow()
 
   val clipboardEntries: StateFlow<List<ClipboardEntry>> = clipboardRepository.entries
+  val installedModels: StateFlow<List<InstalledVoiceModel>> = voiceEngineManager.modelRepository.installedModels
+  val modelOperationState: StateFlow<ModelDownloadState> = voiceEngineManager.modelRepository.operationState
+  val modelCatalog: List<VoiceModelPreset> = voiceEngineManager.modelRepository.catalog
+
+  private var modelDownloadJob: Job? = null
 
   init {
     viewModelScope.launch {
@@ -571,5 +581,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     syncUndoFlags()
     viewModelScope.launch { preferences.resetAllPrivacyAndData() }
     _statusBanner.value = "Données temporaires, presse-papiers et consentements réinitialisés."
+  }
+
+  // --- Voice Model Import & Download (Whisper.cpp / Vosk / sherpa-onnx) ---
+
+  fun importModelFromUri(engineId: String, uri: Uri) {
+    viewModelScope.launch {
+      voiceEngineManager.modelRepository.importFromUri(engineId, uri)
+      refreshSystemInfo(_settings.value)
+    }
+  }
+
+  fun downloadModelPreset(preset: VoiceModelPreset) {
+    modelDownloadJob?.cancel()
+    modelDownloadJob = viewModelScope.launch {
+      voiceEngineManager.modelRepository.downloadPreset(preset, modelDownloadJob)
+      refreshSystemInfo(_settings.value)
+    }
+  }
+
+  fun cancelModelDownload() {
+    modelDownloadJob?.cancel()
+    modelDownloadJob = null
+    voiceEngineManager.modelRepository.cancelActiveDownload()
+  }
+
+  fun deleteInstalledModel(model: InstalledVoiceModel) {
+    voiceEngineManager.modelRepository.deleteModel(model)
+    refreshSystemInfo(_settings.value)
   }
 }

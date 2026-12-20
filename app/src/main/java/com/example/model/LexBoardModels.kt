@@ -277,3 +277,42 @@ sealed interface VoiceUiState {
     val needsOnlineConsent: Boolean = false,
   ) : VoiceUiState
 }
+
+data class VoiceModelPreset(
+  val id: String,
+  val engineId: String,
+  val displayName: String,
+  val fileName: String,
+  val downloadUrl: String?,
+  val approxSizeMb: Int,
+  val estimatedRamMb: Int,
+  val languagesLabel: String,
+  val notes: String,
+  val acceptedExtensions: List<String>,
+)
+
+data class InstalledVoiceModel(
+  val engineId: String,
+  val presetId: String?,
+  val fileName: String,
+  val sizeBytes: Long,
+  val sha256Short: String,
+  val absolutePath: String,
+  val importedAtMillis: Long,
+) {
+  val sizeMb: Double get() = sizeBytes / (1024.0 * 1024.0)
+}
+
+sealed interface ModelDownloadState {
+  data object Idle : ModelDownloadState
+  data class Downloading(
+    val presetId: String,
+    val progressFraction: Float?,
+    val downloadedBytes: Long,
+    val totalBytes: Long,
+  ) : ModelDownloadState
+  data class Importing(val engineId: String, val fileName: String) : ModelDownloadState
+  data class Success(val message: String) : ModelDownloadState
+  data class Error(val message: String) : ModelDownloadState
+}
+

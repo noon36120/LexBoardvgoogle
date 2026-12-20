@@ -439,8 +439,8 @@ fun LexBoardKeyboard(
                 horizontalArrangement = Arrangement.spacedBy(keyGap),
               ) {
                 azertyRow1.forEach { spec ->
-                  val display = if (shiftState != ShiftState.OFF || ctrlActive) spec.primary.uppercase() else spec.primary.uppercase()
-                  val output = if (shiftState != ShiftState.OFF) spec.primary.uppercase() else spec.primary
+                  val display = if (shiftState != ShiftState.OFF) spec.primary.uppercase() else spec.primary.lowercase()
+                  val output = if (shiftState != ShiftState.OFF) spec.primary.uppercase() else spec.primary.lowercase()
                   KeyboardKeySurface(
                     modifier = Modifier
                       .weight(spec.weight)
@@ -501,7 +501,8 @@ fun LexBoardKeyboard(
               ) {
                 if (isWide) Spacer(Modifier.weight(0.28f))
                 azertyRow2.forEach { spec ->
-                  val output = if (shiftState != ShiftState.OFF) spec.primary.uppercase() else spec.primary
+                  val display = if (shiftState != ShiftState.OFF) spec.primary.uppercase() else spec.primary.lowercase()
+                  val output = if (shiftState != ShiftState.OFF) spec.primary.uppercase() else spec.primary.lowercase()
                   KeyboardKeySurface(
                     modifier = Modifier
                       .weight(spec.weight)
@@ -517,7 +518,7 @@ fun LexBoardKeyboard(
                   ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                       Text(
-                        text = spec.primary.uppercase(),
+                        text = display,
                         color = SamsungKeyboardColors.KeyTextPrimary,
                         fontSize = keyFontSize,
                         fontWeight = FontWeight.Normal,
@@ -560,6 +561,7 @@ fun LexBoardKeyboard(
                     .testTag("key_shift_left"),
                   onClick = { haptic(); onShiftTap() },
                   onDoubleClick = { haptic(); onShiftDoubleTap() },
+                  onLongClick = { haptic(); onShiftDoubleTap() },
                 )
                 azertyRow3.forEach { spec ->
                   val isLetter = spec.primary.length == 1 && spec.primary[0].isLetter()
@@ -596,7 +598,11 @@ fun LexBoardKeyboard(
                         )
                       }
                       Text(
-                        text = if (isLetter) spec.primary.uppercase() else spec.primary,
+                        text = if (isLetter) {
+                          if (shiftState != ShiftState.OFF) spec.primary.uppercase() else spec.primary.lowercase()
+                        } else {
+                          spec.primary
+                        },
                         color = if (ctrlActive && spec.primary in listOf("c", "v", "x", "z")) {
                           SamsungKeyboardColors.ShiftBlue
                         } else {
@@ -619,6 +625,7 @@ fun LexBoardKeyboard(
                     .testTag("key_shift_right"),
                   onClick = { haptic(); onShiftTap() },
                   onDoubleClick = { haptic(); onShiftDoubleTap() },
+                  onLongClick = { haptic(); onShiftDoubleTap() },
                 )
               }
             } else {
@@ -962,22 +969,36 @@ private fun ShiftKey(
   modifier: Modifier = Modifier,
   onClick: () -> Unit,
   onDoubleClick: () -> Unit,
+  onLongClick: (() -> Unit)? = null,
 ) {
   val isActive = shiftState != ShiftState.OFF
   KeyboardKeySurface(
     modifier = modifier,
     cornerRadius = cornerRadius,
     isSpecial = true,
-    isHighlighted = shiftState == ShiftState.CAPS_LOCK,
-    highlightColor = SamsungKeyboardColors.ShiftBlueContainer,
-    highlightBorder = SamsungKeyboardColors.ShiftBlueBorder,
+    isHighlighted = isActive,
+    highlightColor = if (shiftState == ShiftState.CAPS_LOCK) {
+      SamsungKeyboardColors.ShiftBlueContainer
+    } else {
+      SamsungKeyboardColors.KeySpecialBg
+    },
+    highlightBorder = if (shiftState == ShiftState.CAPS_LOCK) {
+      SamsungKeyboardColors.ShiftBlue
+    } else {
+      SamsungKeyboardColors.ShiftBlueBorder.copy(alpha = 0.65f)
+    },
     onClick = onClick,
     onDoubleClick = onDoubleClick,
+    onLongClick = onLongClick,
   ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
       Icon(
         imageVector = Icons.Filled.ArrowUpward,
-        contentDescription = if (isActive) "Majuscule activée" else "Majuscule",
+        contentDescription = when (shiftState) {
+          ShiftState.OFF -> "Majuscule (minuscules actives)"
+          ShiftState.ON -> "Majuscule activée (1 caractère)"
+          ShiftState.CAPS_LOCK -> "Verr. Maj activé"
+        },
         tint = if (isActive) SamsungKeyboardColors.ShiftBlue else SamsungKeyboardColors.KeyTextPrimary,
         modifier = Modifier.size(if (isWide) 24.dp else 21.dp),
       )
@@ -986,7 +1007,7 @@ private fun ShiftKey(
           modifier = Modifier
             .align(Alignment.BottomCenter)
             .padding(bottom = 6.dp)
-            .width(12.dp)
+            .width(14.dp)
             .height(2.5.dp)
             .clip(RoundedCornerShape(2.dp))
             .background(SamsungKeyboardColors.ShiftBlue),

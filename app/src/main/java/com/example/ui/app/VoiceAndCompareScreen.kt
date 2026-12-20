@@ -39,10 +39,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.InstalledVoiceModel
 import com.example.model.LexBoardSettings
 import com.example.model.MemorySnapshot
+import com.example.model.ModelDownloadState
 import com.example.model.PostDictationMode
 import com.example.model.VoiceEngineDescriptor
+import com.example.model.VoiceModelPreset
 import com.example.model.VoiceOperationMode
 import com.example.model.VoiceUiState
 import com.example.ui.theme.LexAmber
@@ -66,10 +69,17 @@ fun VoiceAndCompareScreen(
   engines: List<VoiceEngineDescriptor>,
   memorySnapshot: MemorySnapshot,
   voiceState: VoiceUiState,
+  modelCatalog: List<VoiceModelPreset>,
+  installedModels: List<InstalledVoiceModel>,
+  modelOperationState: ModelDownloadState,
   onSelectOperationMode: (VoiceOperationMode) -> Unit,
   onSelectEngine: (String) -> Unit,
   onSelectWhisperTier: (String) -> Unit,
   onSelectPostMode: (PostDictationMode) -> Unit,
+  onDownloadPreset: (VoiceModelPreset) -> Unit,
+  onCancelDownload: () -> Unit,
+  onImportForEngine: (String) -> Unit,
+  onDeleteModel: (InstalledVoiceModel) -> Unit,
   onStartStopDictation: () -> Unit,
   onInsertDictatedText: (String) -> Unit,
   modifier: Modifier = Modifier,
@@ -280,6 +290,18 @@ fun VoiceAndCompareScreen(
           }
         }
       }
+
+      // Whisper.cpp / Vosk / sherpa-onnx Model Import & Download Manager
+      VoiceModelsSection(
+        catalog = modelCatalog,
+        installedModels = installedModels,
+        operationState = modelOperationState,
+        memorySnapshot = memorySnapshot,
+        onDownloadPreset = onDownloadPreset,
+        onCancelDownload = onCancelDownload,
+        onImportForEngine = onImportForEngine,
+        onDeleteModel = onDeleteModel,
+      )
 
       // Engines List & Status
       engines.forEach { engine ->

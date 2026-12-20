@@ -14,6 +14,7 @@ import com.example.model.VoiceOperationMode
 class VoiceEngineManager(
   context: Context,
   private val memoryMonitor: MemoryMonitor = MemoryMonitor(context),
+  val modelRepository: VoiceModelRepository = VoiceModelRepository(context.applicationContext),
 ) {
   val androidSpeechEngine = AndroidSpeechRecognizerEngine(context.applicationContext)
 
@@ -25,6 +26,9 @@ class VoiceEngineManager(
       else -> 280
     }
     val smallTooHeavy = settings.whisperModelTier == "Small" && memory.availableRamMb < 2600
+    val whisperModels = modelRepository.installedForEngine("whisper_cpp")
+    val voskModels = modelRepository.installedForEngine("vosk_local")
+    val sherpaModels = modelRepository.installedForEngine("sherpa_onnx")
 
     return listOf(
       androidSpeechEngine.descriptor,
@@ -50,10 +54,15 @@ class VoiceEngineManager(
         },
         privacyLabel = "100 % local",
         isFree = true,
-        statusNote = if (smallTooHeavy) {
-          "Modèle Small bloqué par garde mémoire (${memory.availableRamMb} Mo libres). Choisissez Tiny ou Base."
-        } else {
-          "Point d'extension prêt. Nécessite le module natif Whisper.cpp et le fichier modèle."
+        statusNote = when {
+          whisperModels.isNotEmpty() -> {
+            val latest = whisperModels.first()
+            "Modèle prêt sur l'appareil : ${latest.fileName} (${"%.1f".format(latest.sizeMb)} Mo · SHA-256 ${latest.sha256Short}…). Pont natif JNI Whisper.cpp requis pour exécuter la transcription."
+          }
+          smallTooHeavy ->
+            "Modèle Small bloqué par garde mémoire (${memory.availableRamMb} Mo libres). Choisissez Tiny ou Base."
+          else ->
+            "Aucun modèle installé. Importez un fichier .bin ou téléchargez un modèle ci-dessous."
         },
         modelTier = settings.whisperModelTier,
       ),
@@ -72,7 +81,12 @@ class VoiceEngineManager(
         batteryLabel = "Faible",
         privacyLabel = "100 % local",
         isFree = true,
-        statusNote = "Point d'extension prêt. Nécessite le pack SDK Vosk et un modèle FR/EN.",
+        statusNote = if (voskModels.isNotEmpty()) {
+          val latest = voskModels.first()
+          "Modèle prêt sur l'appareil : ${latest.fileName} (${"%.1f".format(latest.sizeMb)} Mo · SHA-256 ${latest.sha256Short}…). SDK natif Vosk requis pour exécuter la transcription."
+        } else {
+          "Aucun modèle installé. Importez une archive .zip Vosk ou téléchargez-la ci-dessous."
+        },
       ),
       VoiceEngineDescriptor(
         id = "sherpa_onnx",
@@ -89,7 +103,12 @@ class VoiceEngineManager(
         batteryLabel = "Modérée",
         privacyLabel = "100 % local",
         isFree = true,
-        statusNote = "Point d'extension prêt. Nécessite la bibliothèque ONNX Runtime et le modèle.",
+        statusNote = if (sherpaModels.isNotEmpty()) {
+          val latest = sherpaModels.first()
+          "Modèle prêt sur l'appareil : ${latest.fileName} (${"%.1f".format(latest.sizeMb)} Mo · SHA-256 ${latest.sha256Short}…). Bibliothèque ONNX Runtime requise pour exécuter la transcription."
+        } else {
+          "Aucun modèle installé. Importez un fichier .onnx/.tar.bz2 ou téléchargez le bundle ci-dessous."
+        },
       ),
       VoiceEngineDescriptor(
         id = "remote_guarded",

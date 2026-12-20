@@ -79,12 +79,26 @@ fun LexBoardCompanionApp(
   val activePanel by viewModel.activePanel.collectAsStateWithLifecycle()
   val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
   val clipboardEntries by viewModel.clipboardEntries.collectAsStateWithLifecycle()
+  val installedModels by viewModel.installedModels.collectAsStateWithLifecycle()
+  val modelOperationState by viewModel.modelOperationState.collectAsStateWithLifecycle()
   val correctionReport by viewModel.correctionReport.collectAsStateWithLifecycle()
   val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
   val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
   val canRedo by viewModel.canRedo.collectAsStateWithLifecycle()
   val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
   val showOnlineConsent by viewModel.showOnlineConsentDialog.collectAsStateWithLifecycle()
+
+  var pendingModelImportEngineId by remember { mutableStateOf<String?>(null) }
+
+  val modelFilePickerLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument(),
+  ) { uri ->
+    val targetEngine = pendingModelImportEngineId
+    pendingModelImportEngineId = null
+    if (uri != null && targetEngine != null) {
+      viewModel.importModelFromUri(targetEngine, uri)
+    }
+  }
 
   var currentTab by remember { mutableStateOf(CompanionTab.KEYBOARD) }
   val snackbarHostState = remember { SnackbarHostState() }
@@ -276,10 +290,20 @@ fun LexBoardCompanionApp(
               engines = engines,
               memorySnapshot = memorySnapshot,
               voiceState = voiceState,
+              modelCatalog = viewModel.modelCatalog,
+              installedModels = installedModels,
+              modelOperationState = modelOperationState,
               onSelectOperationMode = viewModel::setVoiceOperationMode,
               onSelectEngine = viewModel::selectVoiceEngine,
               onSelectWhisperTier = viewModel::setWhisperTier,
               onSelectPostMode = viewModel::setPostDictationMode,
+              onDownloadPreset = viewModel::downloadModelPreset,
+              onCancelDownload = viewModel::cancelModelDownload,
+              onImportForEngine = { engineId ->
+                pendingModelImportEngineId = engineId
+                modelFilePickerLauncher.launch(arrayOf("*/*"))
+              },
+              onDeleteModel = viewModel::deleteInstalledModel,
               onStartStopDictation = ::triggerDictation,
               onInsertDictatedText = { text ->
                 viewModel.insertDictatedText(text)
