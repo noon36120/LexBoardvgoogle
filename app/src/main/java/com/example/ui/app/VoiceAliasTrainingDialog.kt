@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.VoiceTrainingMode
 import com.example.model.VoiceTrainingState
 import com.example.ui.theme.LexAmber
 import com.example.ui.theme.LexBlueContainer
@@ -63,6 +64,8 @@ fun VoiceAliasTrainingDialog(
   activeEngineName: String,
   existingAliases: Map<String, String>,
   onTargetChange: (String) -> Unit,
+  onModeChange: (VoiceTrainingMode) -> Unit,
+  onPromptChange: (String) -> Unit,
   onToggleProtectTarget: (Boolean) -> Unit,
   onStartStopRecording: () -> Unit,
   onToggleTake: (String) -> Unit,
@@ -74,19 +77,29 @@ fun VoiceAliasTrainingDialog(
 ) {
   if (!state.isOpen) return
 
+  val effectiveTarget = if (state.mode == VoiceTrainingMode.FULL_PHRASE) {
+    state.promptSentence.trim().ifBlank { state.targetTerm.trim() }
+  } else {
+    state.targetTerm.trim()
+  }
   val targetTrimmed = state.targetTerm.trim()
-  val targetLower = targetTrimmed.lowercase()
+  val targetLower = effectiveTarget.lowercase()
   val selectedToSaveCount = state.takes.count { take ->
-    take.selected && take.heardNormalized.isNotEmpty() && !take.rawTranscript.equals(targetTrimmed, ignoreCase = false)
+    take.selected && take.heardNormalized.isNotEmpty() && !take.rawTranscript.equals(effectiveTarget, ignoreCase = false)
   }
   val totalRecordingsCount = state.takes.sumOf { it.count }
+  val canRecord = when (state.mode) {
+    VoiceTrainingMode.ISOLATED_WORD -> targetTrimmed.isNotEmpty()
+    VoiceTrainingMode.PHRASE_EXTRACT -> targetTrimmed.isNotEmpty() && state.promptSentence.isNotBlank()
+    VoiceTrainingMode.FULL_PHRASE -> effectiveTarget.isNotEmpty()
+  }
 
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = LexSurface,
     title = {
       Text(
-        text = "Entraîner un mot vocalement",
+        text = "Entraîner la prononciation",
         style = MaterialTheme.typography.titleLarge,
         color = LexTextPrimary,
       )
@@ -95,12 +108,40 @@ fun VoiceAliasTrainingDialog(
       Column(
         modifier = Modifier
           .fillMaxWidth()
-          .heightIn(max = 440.dp)
+          .heightIn(max = 500.dp)
           .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
+        // 3 Training Modes
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          VoiceTrainingMode.entries.forEach { mode ->
+            val selected = state.mode == mode
+            Surface(
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clickable(enabled = !state.isListening && !state.isProcessing) { onModeChange(mode) }
+                .testTag("training_mode_${mode.name.lowercase()}"),
+              shape = RoundedCornerShape(8.dp),
+              color = if (selected) LexBlueContainer else LexSurfaceVariant,
+              border = BorderStroke(1.dp, if (selected) LexBluePrimary else LexOutline),
+            ) {
+              Text(
+                text = mode.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) LexBluePrimary else LexTextPrimary,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+              )
+            }
+          }
+        }
+
         Text(
-          text = "Entrez le mot exact à écrire, appuyez sur Enregistrer et prononcez-le plusieurs fois. Chaque variante entendue sera ajoutée à la suite pour que LexBoard s'en souvienne.",
+          text = state.mode.hint,
           style = MaterialTheme.typography.bodyMedium,
           color = LexTextSecondary,
         )
@@ -115,6 +156,59 @@ fun VoiceAliasTrainingDialog(
           modifier = Modifier.fillMaxWidth().testTag("training_target_input"),
         )
 
+        // Natural sentence prompt editor (editable + suggested chips) for phrase modes
+        if (state.mode != VoiceTrainingMode.ISOLATED_WORD) {
+          OutlinedTextField(
+            value = state.promptSentence,
+            onValueChange = onPromptChange,
+            label = {
+              Text(
+                if (state.mode == VoiceTrainingMode.PHRASE_EXTRACT) {
+                  "Phrase à lire (contenant le mot cible)"
+                } else {
+                  "Phrase cible complète à écrire"
+                }
+              )
+            },
+            placeholder = { Text("ex. Je vais utiliser Gradle maintenant.") },
+            minLines = 2,
+            enabled = !state.isListening && !state.isProcessing,
+            modifier = Modifier.fillMaxWidth().testTag("training_prompt_input"),
+          )
+
+          if (state.suggestedPrompts.isNotEmpty()) {
+            Text(
+              text = "Phrases proposées (touchez pour utiliser ou modifier) :",
+              style = MaterialTheme.typography.labelSmall,
+              color = LexTextSecondary,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+              state.suggestedPrompts.forEach { suggestion ->
+                val isSelected = state.promptSentence.trim() == suggestion
+                Surface(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clickable(enabled = !state.isListening && !state.isProcessing) {
+                      onPromptChange(suggestion)
+                    },
+                  shape = RoundedCornerShape(8.dp),
+                  color = if (isSelected) LexBlueContainer else LexSurfaceVariant,
+                  border = BorderStroke(1.dp, if (isSelected) LexBluePrimary else LexOutline),
+                ) {
+                  Text(
+                    text = suggestion,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isSelected) LexBluePrimary else LexTextPrimary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        // Recorder block (manual stop, no time cutoff)
         Surface(
           shape = RoundedCornerShape(10.dp),
           color = LexSurfaceVariant,
@@ -131,9 +225,25 @@ fun VoiceAliasTrainingDialog(
               color = LexEmerald,
             )
 
+            if (state.mode != VoiceTrainingMode.ISOLATED_WORD && state.promptSentence.isNotBlank()) {
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = LexBlueContainer.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Text(
+                  text = "À dire : « ${state.promptSentence.trim()} »",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = LexTextPrimary,
+                  fontWeight = FontWeight.Medium,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+              }
+            }
+
             Button(
               onClick = onStartStopRecording,
-              enabled = targetTrimmed.isNotEmpty() && !state.isProcessing,
+              enabled = canRecord && !state.isProcessing,
               colors = ButtonDefaults.buttonColors(
                 containerColor = if (state.isListening) LexRed else LexBlueStrong,
               ),
@@ -160,7 +270,7 @@ fun VoiceAliasTrainingDialog(
                 else -> {
                   Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(20.dp))
                   Spacer(Modifier.width(8.dp))
-                  Text(if (state.takes.isEmpty()) "Enregistrer" else "Enregistrer une autre prise")
+                  Text(if (state.takes.isEmpty()) "Enregistrer (arrêt manuel)" else "Enregistrer une autre prise")
                 }
               }
             }
@@ -170,6 +280,14 @@ fun VoiceAliasTrainingDialog(
                 text = state.statusMessage,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (state.isListening || state.isProcessing) LexBluePrimary else LexTextSecondary,
+              )
+            }
+
+            if (state.lastFullTranscript.isNotBlank() && state.mode != VoiceTrainingMode.ISOLATED_WORD) {
+              Text(
+                text = "Dernière transcription brute : « ${state.lastFullTranscript} »",
+                style = MaterialTheme.typography.labelSmall,
+                color = LexTextSecondary,
               )
             }
 
@@ -190,7 +308,7 @@ fun VoiceAliasTrainingDialog(
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
             Text(
-              text = "Variantes entendues (${state.takes.size} distinctes · $totalRecordingsCount prises)",
+              text = "Entendu (${state.takes.size} distinctes · $totalRecordingsCount prises)",
               style = MaterialTheme.typography.labelMedium,
               color = LexTextPrimary,
               modifier = Modifier.weight(1f),
@@ -214,10 +332,11 @@ fun VoiceAliasTrainingDialog(
             modifier = Modifier.fillMaxWidth(),
           ) {
             state.takes.forEach { take ->
-              val isExactAlready = take.rawTranscript.equals(targetTrimmed, ignoreCase = false)
+              val isExactAlready = take.rawTranscript.equals(effectiveTarget, ignoreCase = false)
               val isSameCaseInsensitive = take.heardNormalized == targetLower
-              val alreadySavedForTarget = existingAliases[take.heardNormalized]?.equals(targetTrimmed, ignoreCase = false) == true
-              val canSplitWords = !targetTrimmed.contains(' ') && take.heardNormalized.contains(' ')
+              val alreadySavedForTarget = existingAliases[take.heardNormalized]?.equals(effectiveTarget, ignoreCase = false) == true
+              val canSplitWords = state.mode != VoiceTrainingMode.FULL_PHRASE &&
+                !targetTrimmed.contains(' ') && take.heardNormalized.contains(' ')
 
               Surface(
                 shape = RoundedCornerShape(8.dp),
@@ -266,7 +385,7 @@ fun VoiceAliasTrainingDialog(
                     val hint = when {
                       isExactAlready -> "Déjà reconnu exact"
                       alreadySavedForTarget -> "Déjà enregistré"
-                      isSameCaseInsensitive -> "Casse → $targetTrimmed"
+                      isSameCaseInsensitive -> "Casse → $effectiveTarget"
                       else -> null
                     }
                     if (hint != null) {
@@ -299,17 +418,9 @@ fun VoiceAliasTrainingDialog(
               }
             }
           }
-
-          if (state.takes.any { !targetTrimmed.contains(' ') && it.heardNormalized.contains(' ') }) {
-            Text(
-              text = "Astuce : si vous avez dit plusieurs mots d'affilée dans une seule prise, touchez l'icône de découpe sur la pastille pour les séparer.",
-              style = MaterialTheme.typography.labelSmall,
-              color = LexTextSecondary,
-            )
-          }
         }
 
-        if (targetTrimmed.isNotEmpty()) {
+        if (targetTrimmed.isNotEmpty() && state.mode != VoiceTrainingMode.FULL_PHRASE) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -333,7 +444,7 @@ fun VoiceAliasTrainingDialog(
     confirmButton = {
       Button(
         onClick = onSave,
-        enabled = targetTrimmed.isNotEmpty() && selectedToSaveCount > 0 && !state.isListening && !state.isProcessing,
+        enabled = effectiveTarget.isNotEmpty() && selectedToSaveCount > 0 && !state.isListening && !state.isProcessing,
         colors = ButtonDefaults.buttonColors(containerColor = LexBlueStrong),
         modifier = Modifier.testTag("training_save_button"),
       ) {

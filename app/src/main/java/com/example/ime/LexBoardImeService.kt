@@ -200,6 +200,66 @@ class LexBoardImeService :
             voiceState = VoiceUiState.Idle
             activePanel = KeyboardPanel.NONE
           },
+          onSelectWritingProfile = { profile ->
+            serviceScope.launch { preferences.update { it.copy(writingProfile = profile) } }
+          },
+          onToggleProtectTechnical = { enabled ->
+            serviceScope.launch { preferences.update { it.copy(protectTechnicalTerms = enabled) } }
+            refreshLinguisticContext(settings.copy(protectTechnicalTerms = enabled))
+          },
+          onToggleFuzzyVoice = { enabled ->
+            serviceScope.launch { preferences.update { it.copy(enableFuzzyVoiceCorrection = enabled) } }
+            refreshLinguisticContext(settings.copy(enableFuzzyVoiceCorrection = enabled))
+          },
+          onAddVoiceAlias = { heard, target ->
+            val cleanHeard = heard.trim().lowercase()
+            val cleanTarget = target.trim()
+            if (cleanHeard.isNotEmpty() && cleanTarget.isNotEmpty()) {
+              val nextAliases = settings.voiceAliases + (cleanHeard to cleanTarget)
+              serviceScope.launch {
+                preferences.update { it.copy(voiceAliases = it.voiceAliases + (cleanHeard to cleanTarget)) }
+              }
+              val cur = voiceState
+              if (cur is VoiceUiState.Result) {
+                val report = correctionEngine.analyzeAndProcess(
+                  text = cur.rawText,
+                  languageMode = settings.languageMode,
+                  englishVariant = settings.englishVariant,
+                  postMode = settings.postDictationMode,
+                  protectTechnical = settings.protectTechnicalTerms,
+                  userDictionary = settings.userDictionary,
+                  protectedTerms = settings.protectedTerms,
+                  enableFuzzyVoiceCorrection = settings.enableFuzzyVoiceCorrection,
+                  voiceAliases = nextAliases,
+                )
+                voiceState = cur.copy(processedText = report.processedText)
+              }
+            }
+          },
+          onRemoveVoiceAlias = { heard ->
+            val cleanHeard = heard.trim().lowercase()
+            val nextAliases = settings.voiceAliases - cleanHeard
+            serviceScope.launch {
+              preferences.update { it.copy(voiceAliases = it.voiceAliases - cleanHeard) }
+            }
+            val cur = voiceState
+            if (cur is VoiceUiState.Result) {
+              val report = correctionEngine.analyzeAndProcess(
+                text = cur.rawText,
+                languageMode = settings.languageMode,
+                englishVariant = settings.englishVariant,
+                postMode = settings.postDictationMode,
+                protectTechnical = settings.protectTechnicalTerms,
+                userDictionary = settings.userDictionary,
+                protectedTerms = settings.protectedTerms,
+                enableFuzzyVoiceCorrection = settings.enableFuzzyVoiceCorrection,
+                voiceAliases = nextAliases,
+              )
+              voiceState = cur.copy(processedText = report.processedText)
+            }
+          },
+          onOpenVoiceTraining = ::openVoiceTrainingInApp,
+          allowAliasTextInputInDictation = false,
           onMinimizeToBubble = ::minimizeKeyboardToBubble,
         )
       }
@@ -658,6 +718,19 @@ class LexBoardImeService :
     runCatching {
       val intent = Intent(this, MainActivity::class.java).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      startActivity(intent)
+    }
+  }
+
+  private fun openVoiceTrainingInApp(term: String) {
+    runCatching {
+      val intent = Intent(this, MainActivity::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        putExtra(MainActivity.EXTRA_OPEN_TAB, "LANGUAGES")
+        if (term.isNotBlank()) {
+          putExtra(MainActivity.EXTRA_TRAIN_TERM, term.trim())
+        }
       }
       startActivity(intent)
     }

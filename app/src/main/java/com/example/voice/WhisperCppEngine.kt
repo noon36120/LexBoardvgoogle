@@ -127,7 +127,6 @@ class WhisperCppEngine(context: Context) {
         val byteBuffer = ByteArray(pcmBuffer.size * 2)
         val startedAt = System.currentTimeMillis()
         var lastUiTick = 0L
-        val maxDurationMs = 30_000L
 
         FileOutputStream(wavFile).use { out ->
           // Reserve 44-byte RIFF/WAVE header
@@ -153,14 +152,17 @@ class WhisperCppEngine(context: Context) {
                 val rms = sqrt(sumSquares / read.toDouble())
                 val db = if (rms > 1.0) (20.0 * log10(rms / 32768.0) + 60.0).toFloat() else 0f
                 val elapsedSec = ((now - startedAt) / 1000L).toInt()
+                val timerText = if (elapsedSec >= 60) {
+                  val mins = elapsedSec / 60
+                  val secs = elapsedSec % 60
+                  "%02d:%02d".format(mins, secs)
+                } else {
+                  "$elapsedSec s"
+                }
                 withContext(Dispatchers.Main) {
                   onRmsChanged(db.coerceIn(0f, 12f))
-                  onPartial("Enregistrement Whisper en cours ($elapsedSec s) — appuyez sur Arrêter pour transcrire.")
+                  onPartial("Enregistrement Whisper ($timerText) — arrêt manuel uniquement.")
                 }
-              }
-
-              if (now - startedAt >= maxDurationMs) {
-                isRecording = false
               }
             }
           }

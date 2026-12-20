@@ -314,7 +314,7 @@ fun SettingsScreen(
         border = BorderStroke(1.dp, LexOutline),
       ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Text("LexBoard — Version 0.1.9 (versionCode 10)", style = MaterialTheme.typography.titleMedium, color = LexTextPrimary)
+          Text("LexBoard — Version 0.2.0 (versionCode 11)", style = MaterialTheme.typography.titleMedium, color = LexTextPrimary)
           Text("Your keyboard. Your languages. Your words.", style = MaterialTheme.typography.bodyMedium, color = LexBluePrimary)
           Text(
             text = "Référence matérielle : Samsung Galaxy Tab S7+ (SM-T970 · 6 Go RAM). Sans emoji, 100 % gratuit, local-first.",

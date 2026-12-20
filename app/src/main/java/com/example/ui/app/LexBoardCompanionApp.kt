@@ -63,6 +63,10 @@ import com.example.ui.theme.LexSurface
 
 @Composable
 fun LexBoardCompanionApp(
+  requestedTab: String? = null,
+  requestedTrainTerm: String? = null,
+  launchRequestToken: Int = 0,
+  onConsumeLaunchRequest: () -> Unit = {},
   viewModel: MainViewModel = viewModel(),
 ) {
   val context = LocalContext.current
@@ -167,6 +171,18 @@ fun LexBoardCompanionApp(
     }
   }
 
+  LaunchedEffect(launchRequestToken) {
+    if (launchRequestToken > 0) {
+      if (requestedTab == "LANGUAGES") {
+        currentTab = CompanionTab.LANGUAGES
+      }
+      if (requestedTrainTerm != null || requestedTab == "LANGUAGES") {
+        viewModel.openVoiceTraining(requestedTrainTerm.orEmpty())
+      }
+      onConsumeLaunchRequest()
+    }
+  }
+
   // Back returns to Keyboard sandbox from secondary tabs
   BackHandler(enabled = currentTab != CompanionTab.KEYBOARD) {
     currentTab = CompanionTab.KEYBOARD
@@ -238,6 +254,8 @@ fun LexBoardCompanionApp(
     activeEngineName = activeEngineName,
     existingAliases = settings.voiceAliases,
     onTargetChange = viewModel::updateVoiceTrainingTarget,
+    onModeChange = viewModel::setVoiceTrainingMode,
+    onPromptChange = viewModel::updateVoiceTrainingPrompt,
     onToggleProtectTarget = viewModel::toggleVoiceTrainingProtectTarget,
     onStartStopRecording = ::triggerTrainingRecording,
     onToggleTake = viewModel::toggleVoiceTrainingTake,
@@ -357,6 +375,14 @@ fun LexBoardCompanionApp(
               onSuggestionTap = viewModel::applySandboxSuggestion,
               onDictationStartStop = ::triggerDictation,
               onInsertDictatedText = viewModel::insertDictatedText,
+              onSelectWritingProfile = viewModel::setWritingProfile,
+              onToggleProtectTechnical = { enabled ->
+                viewModel.updateSetting { it.copy(protectTechnicalTerms = enabled) }
+              },
+              onToggleFuzzyVoice = viewModel::toggleFuzzyVoiceCorrection,
+              onAddVoiceAlias = viewModel::addVoiceAlias,
+              onRemoveVoiceAlias = viewModel::removeVoiceAlias,
+              onOpenVoiceTraining = viewModel::openVoiceTraining,
             )
 
             CompanionTab.LANGUAGES -> LanguagesAndDictScreen(

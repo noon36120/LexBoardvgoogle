@@ -72,6 +72,7 @@ import com.example.model.LexBoardSettings
 import com.example.model.PostDictationMode
 import com.example.model.ShiftState
 import com.example.model.VoiceUiState
+import com.example.model.WritingProfile
 
 private data class KeySpec(
   val primary: String,
@@ -188,6 +189,13 @@ fun LexBoardKeyboard(
   onSuggestionTap: (String) -> Unit,
   onDictationStartStop: () -> Unit,
   onInsertDictatedText: (String) -> Unit,
+  onSelectWritingProfile: (WritingProfile) -> Unit = {},
+  onToggleProtectTechnical: (Boolean) -> Unit = {},
+  onToggleFuzzyVoice: (Boolean) -> Unit = {},
+  onAddVoiceAlias: (String, String) -> Unit = { _, _ -> },
+  onRemoveVoiceAlias: (String) -> Unit = {},
+  onOpenVoiceTraining: (String) -> Unit = {},
+  allowAliasTextInputInDictation: Boolean = true,
   onMinimizeToBubble: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
@@ -349,8 +357,22 @@ fun LexBoardKeyboard(
           engineName = activeEngineName,
           isLocalOnly = settings.localOnlyPrivacy,
           postMode = settings.postDictationMode,
+          writingProfile = settings.writingProfile,
+          protectTechnicalTerms = settings.protectTechnicalTerms,
+          enableFuzzyVoiceCorrection = settings.enableFuzzyVoiceCorrection,
+          voiceAliases = settings.voiceAliases,
+          protectedTerms = settings.protectedTerms,
+          clipboardLatestText = clipboardEntries.firstOrNull()?.text,
+          allowAliasTextInput = allowAliasTextInputInDictation,
           onStartStop = { haptic(); onDictationStartStop() },
           onInsertText = { haptic(); onInsertDictatedText(it) },
+          onSelectPostMode = { haptic(); onSelectPostMode(it) },
+          onSelectWritingProfile = { haptic(); onSelectWritingProfile(it) },
+          onToggleProtectTechnical = { haptic(); onToggleProtectTechnical(it) },
+          onToggleFuzzyVoice = { haptic(); onToggleFuzzyVoice(it) },
+          onAddVoiceAlias = { heard, target -> haptic(); onAddVoiceAlias(heard, target) },
+          onRemoveVoiceAlias = { heard -> haptic(); onRemoveVoiceAlias(heard) },
+          onOpenVoiceTraining = { target -> haptic(); onOpenVoiceTraining(target) },
           onOpenSettings = onOpenSettings,
           onClose = { onToolbarAction(KeyboardPanel.NONE) },
         )

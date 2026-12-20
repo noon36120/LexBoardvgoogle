@@ -24,12 +24,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentCut
@@ -50,10 +54,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +81,7 @@ import com.example.model.LexBoardSettings
 import com.example.model.PostDictationMode
 import com.example.model.VoiceOperationMode
 import com.example.model.VoiceUiState
+import com.example.model.WritingProfile
 
 @Composable
 fun KeyboardSubPanelHeader(
@@ -621,6 +631,7 @@ fun WritingToolsPanel(
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DictationPanel(
   voiceState: VoiceUiState,
@@ -628,8 +639,22 @@ fun DictationPanel(
   engineName: String,
   isLocalOnly: Boolean,
   postMode: PostDictationMode,
+  writingProfile: WritingProfile,
+  protectTechnicalTerms: Boolean,
+  enableFuzzyVoiceCorrection: Boolean,
+  voiceAliases: Map<String, String>,
+  protectedTerms: Set<String>,
+  clipboardLatestText: String?,
+  allowAliasTextInput: Boolean,
   onStartStop: () -> Unit,
   onInsertText: (String) -> Unit,
+  onSelectPostMode: (PostDictationMode) -> Unit,
+  onSelectWritingProfile: (WritingProfile) -> Unit,
+  onToggleProtectTechnical: (Boolean) -> Unit,
+  onToggleFuzzyVoice: (Boolean) -> Unit,
+  onAddVoiceAlias: (String, String) -> Unit,
+  onRemoveVoiceAlias: (String) -> Unit,
+  onOpenVoiceTraining: (String) -> Unit,
   onOpenSettings: () -> Unit,
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
@@ -645,10 +670,42 @@ fun DictationPanel(
     label = "wave_pulse",
   )
 
+  var heardDraft by remember { mutableStateOf("") }
+  var targetDraft by remember { mutableStateOf("") }
+
+  val groupedAliases = remember(voiceAliases) {
+    voiceAliases.entries
+      .groupBy({ it.value }, { it.key })
+      .entries
+      .sortedBy { it.key.lowercase() }
+      .map { (target, variants) -> target to variants.sortedBy { it.lowercase() } }
+  }
+
+  val targetCandidates = remember(voiceAliases, protectedTerms) {
+    (groupedAliases.map { it.first } + protectedTerms.filter { it.length <= 24 })
+      .distinctBy { it.lowercase() }
+      .sortedBy { it.lowercase() }
+      .take(10)
+  }
+
+  val rawResultWords = remember(voiceState) {
+    if (voiceState is VoiceUiState.Result) {
+      Regex("""[\p{L}\p{N}]+""")
+        .findAll(voiceState.rawText)
+        .map { it.value }
+        .filter { it.length >= 2 }
+        .distinctBy { it.lowercase() }
+        .take(10)
+        .toList()
+    } else {
+      emptyList()
+    }
+  }
+
   Column(
     modifier = modifier
       .fillMaxWidth()
-      .heightIn(min = 190.dp, max = 250.dp)
+      .heightIn(min = 240.dp, max = 380.dp)
       .background(SamsungKeyboardColors.PanelSurface),
   ) {
     KeyboardSubPanelHeader(
@@ -659,142 +716,538 @@ fun DictationPanel(
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(14.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+        .weight(1f, fill = false)
+        .verticalScroll(rememberScrollState())
+        .padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      // 1) Microphone / Listening / Result section
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Icon(
-          imageVector = if (isLocalOnly) Icons.Filled.Lock else Icons.Filled.Shield,
-          contentDescription = null,
-          tint = if (isLocalOnly) SamsungKeyboardColors.ProtectedGreen else SamsungKeyboardColors.WarningAmber,
-          modifier = Modifier.size(14.dp),
-        )
-        Text(
-          text = if (isLocalOnly) {
-            "Audio local uniquement · Post-traitement : ${postMode.label}"
-          } else {
-            "Mode ${operationMode.shortLabel} · Post-traitement : ${postMode.label}"
-          },
-          color = if (isLocalOnly) SamsungKeyboardColors.ProtectedGreen else SamsungKeyboardColors.WarningAmber,
-          fontSize = 11.sp,
-        )
-      }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Icon(
+            imageVector = if (isLocalOnly) Icons.Filled.Lock else Icons.Filled.Shield,
+            contentDescription = null,
+            tint = if (isLocalOnly) SamsungKeyboardColors.ProtectedGreen else SamsungKeyboardColors.WarningAmber,
+            modifier = Modifier.size(14.dp),
+          )
+          Text(
+            text = if (isLocalOnly) {
+              "Audio local uniquement · Arrêt manuel"
+            } else {
+              "Mode ${operationMode.shortLabel} · Arrêt manuel"
+            },
+            color = if (isLocalOnly) SamsungKeyboardColors.ProtectedGreen else SamsungKeyboardColors.WarningAmber,
+            fontSize = 11.sp,
+          )
+        }
 
-      when (voiceState) {
-        is VoiceUiState.Listening -> {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.height(34.dp),
-          ) {
-            val baseHeights = listOf(0.4f, 0.8f, 1f, 0.7f, 0.9f, 0.5f, 0.85f)
-            baseHeights.forEachIndexed { idx, base ->
-              val dynamic = ((voiceState.rmsDb + 2f) / 12f).coerceIn(0.25f, 1f)
-              val factor = (base * dynamic * (if (idx % 2 == 0) pulse else 1.2f - pulse * 0.4f)).coerceIn(0.2f, 1f)
-              Box(
-                modifier = Modifier
-                  .width(6.dp)
-                  .height((30 * factor).dp)
-                  .clip(RoundedCornerShape(4.dp))
-                  .background(SamsungKeyboardColors.ShiftBlue),
-              )
-            }
-          }
-          Text(
-            text = voiceState.partialText.ifBlank { "Écoute en cours… parlez en français ou en anglais." },
-            color = SamsungKeyboardColors.KeyTextPrimary,
-            fontSize = 13.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Button(
-            onClick = onStartStop,
-            colors = ButtonDefaults.buttonColors(containerColor = SamsungKeyboardColors.DangerRed),
-            modifier = Modifier.testTag("dictation_stop_button"),
-          ) {
-            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Arrêter")
-          }
-        }
-        is VoiceUiState.Processing -> {
-          CircularProgressIndicator(
-            color = SamsungKeyboardColors.ShiftBlue,
-            strokeWidth = 2.5.dp,
-            modifier = Modifier.size(28.dp),
-          )
-          Text(
-            text = voiceState.rawText.ifBlank { "Transcription locale en cours…" },
-            color = SamsungKeyboardColors.ShiftBlue,
-            fontSize = 12.sp,
-          )
-        }
-        is VoiceUiState.Result -> {
-          Text(
-            text = voiceState.processedText,
-            color = SamsungKeyboardColors.KeyTextPrimary,
-            fontSize = 13.sp,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { onInsertText(voiceState.rawText) }) {
-              Text("Brut", color = SamsungKeyboardColors.KeyTextPrimary, fontSize = 12.sp)
-            }
-            Button(
-              onClick = { onInsertText(voiceState.processedText) },
-              colors = ButtonDefaults.buttonColors(containerColor = SamsungKeyboardColors.CtrlActiveBg),
+        when (voiceState) {
+          is VoiceUiState.Listening -> {
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.height(32.dp),
             ) {
-              Text("Insérer (${postMode.label})", fontSize = 12.sp)
+              val baseHeights = listOf(0.4f, 0.8f, 1f, 0.7f, 0.9f, 0.5f, 0.85f)
+              baseHeights.forEachIndexed { idx, base ->
+                val dynamic = ((voiceState.rmsDb + 2f) / 12f).coerceIn(0.25f, 1f)
+                val factor = (base * dynamic * (if (idx % 2 == 0) pulse else 1.2f - pulse * 0.4f)).coerceIn(0.2f, 1f)
+                Box(
+                  modifier = Modifier
+                    .width(6.dp)
+                    .height((28 * factor).dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(SamsungKeyboardColors.ShiftBlue),
+                )
+              }
             }
-          }
-        }
-        is VoiceUiState.Error -> {
-          Text(
-            text = voiceState.message,
-            color = SamsungKeyboardColors.WarningAmber,
-            fontSize = 12.sp,
-          )
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onOpenSettings) {
-              Text("Réglages", color = SamsungKeyboardColors.KeyTextPrimary, fontSize = 12.sp)
-            }
+            Text(
+              text = voiceState.partialText.ifBlank { "Écoute en cours… parlez en français ou en anglais." },
+              color = SamsungKeyboardColors.KeyTextPrimary,
+              fontSize = 12.sp,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
             Button(
               onClick = onStartStop,
-              colors = ButtonDefaults.buttonColors(containerColor = SamsungKeyboardColors.ShiftBlue),
+              colors = ButtonDefaults.buttonColors(containerColor = SamsungKeyboardColors.DangerRed),
+              modifier = Modifier.testTag("dictation_stop_button"),
             ) {
-              Text("Réessayer", fontSize = 12.sp)
+              Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(6.dp))
+              Text("Arrêter")
             }
           }
-        }
-        else -> {
-          Box(
-            modifier = Modifier
-              .size(56.dp)
-              .clip(CircleShape)
-              .background(SamsungKeyboardColors.CtrlActiveBg)
-              .clickable { onStartStop() }
-              .testTag("dictation_start_button"),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(
-              imageVector = Icons.Filled.Mic,
-              contentDescription = "Démarrer la dictée vocale",
-              tint = Color.White,
-              modifier = Modifier.size(28.dp),
+          is VoiceUiState.Processing -> {
+            CircularProgressIndicator(
+              color = SamsungKeyboardColors.ShiftBlue,
+              strokeWidth = 2.5.dp,
+              modifier = Modifier.size(26.dp),
+            )
+            Text(
+              text = voiceState.rawText.ifBlank { "Transcription locale en cours…" },
+              color = SamsungKeyboardColors.ShiftBlue,
+              fontSize = 12.sp,
             )
           }
-          Text(
-            text = "Appuyez sur le micro pour dicter",
-            color = SamsungKeyboardColors.KeyTextSecondary,
-            fontSize = 12.sp,
+          is VoiceUiState.Result -> {
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = SamsungKeyboardColors.PanelCardBg,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Text(
+                  text = voiceState.processedText,
+                  color = SamsungKeyboardColors.KeyTextPrimary,
+                  fontSize = 13.sp,
+                  maxLines = 4,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  OutlinedButton(onClick = { onInsertText(voiceState.rawText) }) {
+                    Text("Brut", color = SamsungKeyboardColors.KeyTextPrimary, fontSize = 12.sp)
+                  }
+                  Button(
+                    onClick = { onInsertText(voiceState.processedText) },
+                    colors = ButtonDefaults.buttonColors(containerColor = SamsungKeyboardColors.CtrlActiveBg),
+                  ) {
+                    Text("Insérer", fontSize = 12.sp)
+                  }
+                }
+                if (rawResultWords.isNotEmpty()) {
+                  Text(
+                    text = "Touchez un mot entendu pour l'ajouter comme alias :",
+                    color = SamsungKeyboardColors.KeyTextSecondary,
+                    fontSize = 11.sp,
+                  )
+                  FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                  ) {
+                    rawResultWords.forEach { word ->
+                      val selectedHeard = heardDraft.equals(word, ignoreCase = true)
+                      Surface(
+                        modifier = Modifier
+                          .minimumInteractiveComponentSize()
+                          .clickable { heardDraft = word },
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (selectedHeard) SamsungKeyboardColors.ShiftBlueContainer else SamsungKeyboardColors.KeyPrimaryBg,
+                        border = androidx.compose.foundation.BorderStroke(
+                          1.dp,
+                          if (selectedHeard) SamsungKeyboardColors.ShiftBlue else Color.Transparent,
+                        ),
+                      ) {
+                        Text(
+                          text = word,
+                          color = if (selectedHeard) SamsungKeyboardColors.ShiftBlue else SamsungKeyboardColors.KeyTextPrimary,
+                          fontSize = 11.sp,
+                          modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          is VoiceUiState.Error -> {
+            Text(
+              text = voiceState.message,
+              color = SamsungKeyboardColors.WarningAmber,
+              fontSize = 12.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(onClick = onOpenSettings) {
+                Text("Réglages", color = SamsungKeyboardColors.KeyTextPrimary, fontSize = 12.sp)
+              }
+              Button(
+                onClick = onStartStop,
+                colors = ButtonDefaults.buttonColors(containerColor = SamsungKeyboardColors.ShiftBlue),
+              ) {
+                Text("Réessayer", fontSize = 12.sp)
+              }
+            }
+          }
+          else -> {
+            Box(
+              modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(SamsungKeyboardColors.CtrlActiveBg)
+                .clickable { onStartStop() }
+                .testTag("dictation_start_button"),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Mic,
+                contentDescription = "Démarrer la dictée vocale",
+                tint = Color.White,
+                modifier = Modifier.size(26.dp),
+              )
+            }
+            Text(
+              text = "Appuyez sur le micro pour dicter",
+              color = SamsungKeyboardColors.KeyTextSecondary,
+              fontSize = 11.sp,
+            )
+          }
+        }
+      }
+
+      HorizontalDivider(color = SamsungKeyboardColors.ToolbarDivider, thickness = 1.dp)
+
+      // 2) Post-processing mode selector
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+          text = "Post-traitement",
+          color = SamsungKeyboardColors.KeyTextPrimary,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.SemiBold,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          PostDictationMode.entries.forEach { mode ->
+            val selected = mode == postMode
+            DictationOptionChip(
+              label = mode.label,
+              selected = selected,
+              onClick = { onSelectPostMode(mode) },
+              tag = "dictation_post_${mode.name.lowercase()}",
+            )
+          }
+        }
+      }
+
+      // 3) Correction toggles
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+          text = "Options de correction",
+          color = SamsungKeyboardColors.KeyTextPrimary,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.SemiBold,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          DictationToggleChip(
+            label = "Protéger termes techniques",
+            checked = protectTechnicalTerms,
+            onClick = { onToggleProtectTechnical(!protectTechnicalTerms) },
+            tag = "dictation_toggle_protect_tech",
+          )
+          DictationToggleChip(
+            label = "Correction phonétique",
+            checked = enableFuzzyVoiceCorrection,
+            onClick = { onToggleFuzzyVoice(!enableFuzzyVoiceCorrection) },
+            tag = "dictation_toggle_fuzzy",
           )
         }
       }
+
+      // 4) Writing profile selector
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+          text = "Profil de rédaction",
+          color = SamsungKeyboardColors.KeyTextPrimary,
+          fontSize = 12.sp,
+          fontWeight = FontWeight.SemiBold,
+        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          WritingProfile.entries.forEach { profile ->
+            DictationOptionChip(
+              label = profile.label,
+              selected = profile == writingProfile,
+              onClick = { onSelectWritingProfile(profile) },
+              tag = "dictation_profile_${profile.name.lowercase()}",
+            )
+          }
+        }
+      }
+
+      HorizontalDivider(color = SamsungKeyboardColors.ToolbarDivider, thickness = 1.dp)
+
+      // 5) Quick Voice Aliases grouped by written target term
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = "Alias vocaux (${groupedAliases.size} termes · ${voiceAliases.size} variantes)",
+            color = SamsungKeyboardColors.KeyTextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+          )
+          OutlinedButton(
+            onClick = { onOpenVoiceTraining(targetDraft.trim()) },
+            modifier = Modifier.testTag("dictation_open_training_button"),
+          ) {
+            Icon(Icons.Filled.Mic, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(
+              text = if (allowAliasTextInput) "Phrases / Entraîner" else "Ouvrir l'entraînement",
+              color = SamsungKeyboardColors.ShiftBlue,
+              fontSize = 11.sp,
+            )
+          }
+        }
+
+        if (allowAliasTextInput) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            OutlinedTextField(
+              value = heardDraft,
+              onValueChange = { heardDraft = it },
+              label = { Text("Entendu", fontSize = 11.sp) },
+              singleLine = true,
+              modifier = Modifier.weight(1f).testTag("dictation_alias_heard_input"),
+            )
+            OutlinedTextField(
+              value = targetDraft,
+              onValueChange = { targetDraft = it },
+              label = { Text("Écrit", fontSize = 11.sp) },
+              singleLine = true,
+              modifier = Modifier.weight(1f).testTag("dictation_alias_target_input"),
+            )
+            Button(
+              onClick = {
+                onAddVoiceAlias(heardDraft, targetDraft)
+                heardDraft = ""
+              },
+              enabled = heardDraft.isNotBlank() && targetDraft.isNotBlank(),
+              colors = ButtonDefaults.buttonColors(containerColor = SamsungKeyboardColors.CtrlActiveBg),
+              modifier = Modifier.testTag("dictation_alias_add_button"),
+            ) {
+              Icon(Icons.Filled.Add, contentDescription = "Ajouter l'alias", modifier = Modifier.size(18.dp))
+            }
+          }
+        } else {
+          // Inside real Android IME we avoid nested text fields and offer 1-tap selection instead
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = SamsungKeyboardColors.PanelCardBg,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier = Modifier.padding(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(
+                text = "Ajout rapide : entendu = ${heardDraft.ifBlank { "touchez un mot ci-dessus ou le presse-papiers" }} · écrit = ${targetDraft.ifBlank { "choisissez ci-dessous" }}",
+                color = SamsungKeyboardColors.KeyTextSecondary,
+                fontSize = 11.sp,
+              )
+              if (!clipboardLatestText.isNullOrBlank()) {
+                val clipClean = clipboardLatestText.trim().take(28)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                  DictationOptionChip(
+                    label = "Presse-papiers : $clipClean",
+                    selected = heardDraft == clipboardLatestText.trim(),
+                    onClick = { heardDraft = clipboardLatestText.trim() },
+                    tag = "dictation_pick_clipboard_heard",
+                  )
+                }
+              }
+              if (targetCandidates.isNotEmpty()) {
+                FlowRow(
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                  verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  targetCandidates.forEach { term ->
+                    DictationOptionChip(
+                      label = term,
+                      selected = targetDraft.equals(term, ignoreCase = false),
+                      onClick = { targetDraft = term },
+                      tag = "dictation_pick_target_${term.lowercase()}",
+                    )
+                  }
+                }
+              }
+              Button(
+                onClick = {
+                  onAddVoiceAlias(heardDraft, targetDraft)
+                  heardDraft = ""
+                },
+                enabled = heardDraft.isNotBlank() && targetDraft.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = SamsungKeyboardColors.CtrlActiveBg),
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Enregistrer cet alias", fontSize = 12.sp)
+              }
+            }
+          }
+        }
+
+        // Grouped Alias List (grouped by written target term)
+        groupedAliases.forEach { (target, variants) ->
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = SamsungKeyboardColors.PanelCardBg,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+              ) {
+                Text(
+                  text = target,
+                  color = SamsungKeyboardColors.KeyTextPrimary,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier = Modifier.weight(1f),
+                )
+                Text(
+                  text = "${variants.size}",
+                  color = SamsungKeyboardColors.KeyTextSecondary,
+                  fontSize = 11.sp,
+                )
+                IconButton(onClick = { onOpenVoiceTraining(target) }) {
+                  Icon(
+                    imageVector = Icons.Filled.Mic,
+                    contentDescription = "Entraîner $target",
+                    tint = SamsungKeyboardColors.ShiftBlue,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                variants.forEach { heard ->
+                  Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = SamsungKeyboardColors.ShiftBlueContainer,
+                    border = androidx.compose.foundation.BorderStroke(
+                      1.dp,
+                      SamsungKeyboardColors.ShiftBlue.copy(alpha = 0.4f),
+                    ),
+                  ) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      modifier = Modifier.padding(start = 8.dp, end = 2.dp),
+                    ) {
+                      Text(
+                        text = heard,
+                        color = SamsungKeyboardColors.ShiftBlue,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                      )
+                      IconButton(onClick = { onRemoveVoiceAlias(heard) }) {
+                        Icon(
+                          imageVector = Icons.Filled.Close,
+                          contentDescription = "Supprimer $heard",
+                          tint = SamsungKeyboardColors.KeyTextSecondary,
+                          modifier = Modifier.size(14.dp),
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DictationOptionChip(
+  label: String,
+  selected: Boolean,
+  onClick: () -> Unit,
+  tag: String,
+) {
+  Surface(
+    modifier = Modifier
+      .minimumInteractiveComponentSize()
+      .clickable(onClick = onClick)
+      .testTag(tag),
+    shape = RoundedCornerShape(8.dp),
+    color = if (selected) SamsungKeyboardColors.ShiftBlueContainer else SamsungKeyboardColors.PanelCardBg,
+    border = androidx.compose.foundation.BorderStroke(
+      width = 1.dp,
+      color = if (selected) SamsungKeyboardColors.ShiftBlue else Color.Transparent,
+    ),
+  ) {
+    Text(
+      text = label,
+      color = if (selected) SamsungKeyboardColors.ShiftBlue else SamsungKeyboardColors.KeyTextPrimary,
+      fontSize = 11.sp,
+      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+      modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+    )
+  }
+}
+
+@Composable
+private fun DictationToggleChip(
+  label: String,
+  checked: Boolean,
+  onClick: () -> Unit,
+  tag: String,
+) {
+  Surface(
+    modifier = Modifier
+      .minimumInteractiveComponentSize()
+      .clickable(onClick = onClick)
+      .testTag(tag),
+    shape = RoundedCornerShape(8.dp),
+    color = if (checked) SamsungKeyboardColors.ProtectedGreenBg else SamsungKeyboardColors.PanelCardBg,
+    border = androidx.compose.foundation.BorderStroke(
+      width = 1.dp,
+      color = if (checked) SamsungKeyboardColors.ProtectedGreen.copy(alpha = 0.6f) else Color.Transparent,
+    ),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+    ) {
+      if (checked) {
+        Icon(
+          imageVector = Icons.Filled.Check,
+          contentDescription = null,
+          tint = SamsungKeyboardColors.ProtectedGreen,
+          modifier = Modifier.size(13.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+      }
+      Text(
+        text = label,
+        color = if (checked) SamsungKeyboardColors.ProtectedGreen else SamsungKeyboardColors.KeyTextSecondary,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+      )
     }
   }
 }

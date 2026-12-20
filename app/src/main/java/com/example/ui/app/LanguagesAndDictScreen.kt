@@ -327,6 +327,7 @@ fun LanguagesAndDictScreen(
         },
         onRemove = onRemoveVoiceAlias,
         onTrainTerm = { onOpenVoiceTraining(newAliasTarget) },
+        onTrainSpecificTarget = onOpenVoiceTraining,
       )
 
       // Protected Terms Dictionary
@@ -403,8 +404,15 @@ private fun VoiceAliasEditorCard(
   onAdd: () -> Unit,
   onRemove: (String) -> Unit,
   onTrainTerm: () -> Unit,
+  onTrainSpecificTarget: (String) -> Unit,
 ) {
-  val sortedAliases = remember(aliases) { aliases.entries.sortedBy { it.key.lowercase() } }
+  val groupedAliases = remember(aliases) {
+    aliases.entries
+      .groupBy({ it.value }, { it.key })
+      .entries
+      .sortedBy { it.key.lowercase() }
+      .map { (target, variants) -> target to variants.sortedBy { it.lowercase() } }
+  }
   Surface(
     modifier = Modifier.fillMaxWidth().testTag("voice_aliases_card"),
     shape = RoundedCornerShape(14.dp),
@@ -413,12 +421,12 @@ private fun VoiceAliasEditorCard(
   ) {
     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
       Text(
-        text = "Alias vocaux : entendu → écrit (${sortedAliases.size})",
+        text = "Alias vocaux regroupés (${groupedAliases.size} termes · ${aliases.size} variantes)",
         style = MaterialTheme.typography.titleMedium,
         color = LexTextPrimary,
       )
       Text(
-        text = "Remplace automatiquement les erreurs récurrentes de dictée (ex. gradol → Gradle, ragme → README). Vous pouvez aussi entraîner un mot en le prononçant plusieurs fois.",
+        text = "Remplace automatiquement les erreurs récurrentes de dictée (ex. gradol → Gradle, ragme → README). Vous pouvez entraîner un mot isolé ou des phrases naturelles.",
         style = MaterialTheme.typography.bodyMedium,
         color = LexTextSecondary,
       )
@@ -436,9 +444,9 @@ private fun VoiceAliasEditorCard(
         Spacer(Modifier.size(8.dp))
         Text(
           text = if (targetValue.isNotBlank()) {
-            "Entraîner « ${targetValue.trim()} » à la voix"
+            "Entraîner « ${targetValue.trim()} » (mots ou phrases)"
           } else {
-            "Entraîner un mot à la voix (multi-prises)"
+            "Entraîner un mot ou une phrase à la voix"
           },
           color = LexBluePrimary,
         )
@@ -473,34 +481,75 @@ private fun VoiceAliasEditorCard(
           Icon(Icons.Filled.Add, contentDescription = "Ajouter un alias vocal", modifier = Modifier.size(18.dp))
         }
       }
-      if (sortedAliases.isNotEmpty()) {
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          sortedAliases.forEach { (heard, target) ->
+      if (groupedAliases.isNotEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          groupedAliases.forEach { (target, variants) ->
             Surface(
-              shape = RoundedCornerShape(8.dp),
-              color = LexBlueContainer,
-              border = BorderStroke(1.dp, LexBluePrimary.copy(alpha = 0.45f)),
+              shape = RoundedCornerShape(10.dp),
+              color = LexSurfaceVariant,
+              border = BorderStroke(1.dp, LexOutline),
+              modifier = Modifier.fillMaxWidth(),
             ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 10.dp, end = 2.dp),
+              Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
-                Text(
-                  text = "$heard → $target",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = LexBluePrimary,
-                  fontWeight = FontWeight.Medium,
-                )
-                IconButton(onClick = { onRemove(heard) }) {
-                  Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "Supprimer l'alias $heard",
-                    tint = LexTextSecondary,
-                    modifier = Modifier.size(16.dp),
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Text(
+                    text = target,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = LexTextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
                   )
+                  Text(
+                    text = if (variants.size > 1) "${variants.size} variantes" else "1 variante",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LexTextSecondary,
+                  )
+                  IconButton(onClick = { onTrainSpecificTarget(target) }) {
+                    Icon(
+                      imageVector = Icons.Filled.Mic,
+                      contentDescription = "Entraîner $target",
+                      tint = LexBluePrimary,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                }
+                FlowRow(
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  variants.forEach { heard ->
+                    Surface(
+                      shape = RoundedCornerShape(8.dp),
+                      color = LexBlueContainer,
+                      border = BorderStroke(1.dp, LexBluePrimary.copy(alpha = 0.45f)),
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 10.dp, end = 2.dp),
+                      ) {
+                        Text(
+                          text = heard,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = LexBluePrimary,
+                          fontWeight = FontWeight.Medium,
+                        )
+                        IconButton(onClick = { onRemove(heard) }) {
+                          Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Supprimer l'alias $heard",
+                            tint = LexTextSecondary,
+                            modifier = Modifier.size(16.dp),
+                          )
+                        }
+                      }
+                    }
+                  }
                 }
               }
             }

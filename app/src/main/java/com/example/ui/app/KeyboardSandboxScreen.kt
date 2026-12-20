@@ -57,6 +57,7 @@ import com.example.model.LexBoardSettings
 import com.example.model.PostDictationMode
 import com.example.model.ShiftState
 import com.example.model.VoiceUiState
+import com.example.model.WritingProfile
 import com.example.ui.keyboard.LexBoardKeyboard
 import com.example.ui.theme.LexBlueContainer
 import com.example.ui.theme.LexBluePrimary
@@ -120,6 +121,12 @@ fun KeyboardSandboxScreen(
   onSuggestionTap: (String) -> Unit,
   onDictationStartStop: () -> Unit,
   onInsertDictatedText: (String) -> Unit,
+  onSelectWritingProfile: (WritingProfile) -> Unit,
+  onToggleProtectTechnical: (Boolean) -> Unit,
+  onToggleFuzzyVoice: (Boolean) -> Unit,
+  onAddVoiceAlias: (String, String) -> Unit,
+  onRemoveVoiceAlias: (String) -> Unit,
+  onOpenVoiceTraining: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Column(modifier = modifier.fillMaxSize()) {
@@ -149,7 +156,7 @@ fun KeyboardSandboxScreen(
               color = LexBlueContainer,
             ) {
               Text(
-                text = "0.1.9",
+                text = "0.2.0",
                 style = MaterialTheme.typography.labelSmall,
                 color = LexBluePrimary,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -464,6 +471,13 @@ fun KeyboardSandboxScreen(
       onSuggestionTap = onSuggestionTap,
       onDictationStartStop = onDictationStartStop,
       onInsertDictatedText = onInsertDictatedText,
+      onSelectWritingProfile = onSelectWritingProfile,
+      onToggleProtectTechnical = onToggleProtectTechnical,
+      onToggleFuzzyVoice = onToggleFuzzyVoice,
+      onAddVoiceAlias = onAddVoiceAlias,
+      onRemoveVoiceAlias = onRemoveVoiceAlias,
+      onOpenVoiceTraining = onOpenVoiceTraining,
+      allowAliasTextInputInDictation = true,
       onMinimizeToBubble = onToggleMinimizeBubble,
       modifier = Modifier.testTag("embedded_lexboard_keyboard"),
     )

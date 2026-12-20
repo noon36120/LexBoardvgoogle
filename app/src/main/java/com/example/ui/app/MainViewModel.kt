@@ -13,6 +13,7 @@ import com.example.data.ClipboardRepository
 import com.example.data.LexBoardPreferences
 import com.example.data.MemoryMonitor
 import com.example.linguistics.LocalCorrectionEngine
+import com.example.linguistics.VoiceAliasMatcher
 import com.example.model.ClipboardEntry
 import com.example.model.CorrectionReport
 import com.example.model.EnglishVariant
@@ -28,6 +29,7 @@ import com.example.model.ShiftState
 import com.example.model.VoiceEngineDescriptor
 import com.example.model.VoiceModelPreset
 import com.example.model.VoiceOperationMode
+import com.example.model.VoiceTrainingMode
 import com.example.model.VoiceTrainingState
 import com.example.model.VoiceTrainingTake
 import com.example.model.VoiceUiState
@@ -703,11 +705,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     } else {
       ""
     }
+    val cleanTarget = initialTarget.trim()
+    val suggestions = VoiceAliasMatcher.generateTrainingSentences(cleanTarget)
     _voiceTrainingState.value = VoiceTrainingState(
       isOpen = true,
-      targetTerm = initialTarget.trim(),
+      targetTerm = cleanTarget,
+      suggestedPrompts = suggestions,
+      promptSentence = suggestions.firstOrNull().orEmpty(),
       engineLabel = "${activeEngine.name}$modelSuffix",
-      statusMessage = "Prêt. Prononcez le mot plusieurs fois (prise par prise ou séparé par des pauses).",
+      statusMessage = "Prêt. Prononcez le mot plusieurs fois ou choisissez un mode phrase.",
     )
   }
 
@@ -720,7 +726,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun updateVoiceTrainingTarget(target: String) {
-    _voiceTrainingState.value = _voiceTrainingState.value.copy(targetTerm = target)
+    val st = _voiceTrainingState.value
+    val newSuggestions = VoiceAliasMatcher.generateTrainingSentences(target)
+    val wasAutoPrompt = st.promptSentence.isBlank() || st.suggestedPrompts.contains(st.promptSentence)
+    _voiceTrainingState.value = st.copy(
+      targetTerm = target,
+      suggestedPrompts = newSuggestions,
+      promptSentence = if (wasAutoPrompt) newSuggestions.firstOrNull().orEmpty() else st.promptSentence,
+    )
+  }
+
+  fun setVoiceTrainingMode(mode: VoiceTrainingMode) {
+    val st = _voiceTrainingState.value
+    val refreshedSuggestions = if (st.suggestedPrompts.isEmpty() && st.targetTerm.isNotBlank()) {
+      VoiceAliasMatcher.generateTrainingSentences(st.targetTerm)
+    } else {
+      st.suggestedPrompts
+    }
+    _voiceTrainingState.value = st.copy(
+      mode = mode,
+      suggestedPrompts = refreshedSuggestions,
+      promptSentence = st.promptSentence.ifBlank { refreshedSuggestions.firstOrNull().orEmpty() },
+      errorMessage = null,
+      statusMessage = mode.hint,
+    )
+  }
+
+  fun updateVoiceTrainingPrompt(prompt: String) {
+    _voiceTrainingState.value = _voiceTrainingState.value.copy(promptSentence = prompt)
   }
 
   fun toggleVoiceTrainingProtectTarget(protect: Boolean) {
@@ -928,18 +961,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private fun appendTrainingTranscript(raw: String, durationMs: Long?) {
     val st = _voiceTrainingState.value
     if (!st.isOpen) return
-    val targetTrimmed = st.targetTerm.trim()
-    val segments = raw
-      .split(Regex("""[,.;!?\n…]+"""))
-      .mapNotNull { seg ->
-        val norm = normalizeHeardSegment(seg)
-        if (norm.isEmpty()) null else norm to seg.trim().trim('"', '\'', '«', '»', '.', ',', ';', ':', '!', '?', '…')
+    val targetTrimmed = if (st.mode == VoiceTrainingMode.FULL_PHRASE) {
+      st.promptSentence.trim().ifBlank { st.targetTerm.trim() }
+    } else {
+      st.targetTerm.trim()
+    }
+
+    val segments: List<Pair<String, String>>
+    val extractionNote: String?
+
+    when (st.mode) {
+      VoiceTrainingMode.ISOLATED_WORD -> {
+        segments = raw
+          .split(Regex("""[,.;!?\n…]+"""))
+          .mapNotNull { seg ->
+            val norm = normalizeHeardSegment(seg)
+            if (norm.isEmpty()) null else norm to seg.trim().trim('"', '\'', '«', '»', '.', ',', ';', ':', '!', '?', '…')
+          }
+        extractionNote = null
       }
+      VoiceTrainingMode.PHRASE_EXTRACT -> {
+        val extracted = VoiceAliasMatcher.extractHeardVariantFromPhrase(
+          templateSentence = st.promptSentence,
+          targetTerm = st.targetTerm,
+          rawTranscript = raw,
+        )
+        if (!extracted.isNullOrBlank()) {
+          val norm = normalizeHeardSegment(extracted)
+          segments = if (norm.isNotEmpty()) listOf(norm to extracted.trim()) else emptyList()
+          extractionNote = "Extrait de la phrase : « $norm »"
+        } else {
+          val wholeNorm = normalizeHeardSegment(raw)
+          segments = if (wholeNorm.isNotEmpty()) listOf(wholeNorm to raw.trim()) else emptyList()
+          extractionNote = "Alignement incertain — touchez l'icône de découpe pour sélectionner le mot."
+        }
+      }
+      VoiceTrainingMode.FULL_PHRASE -> {
+        val wholeNorm = normalizeHeardSegment(raw)
+        segments = if (wholeNorm.isNotEmpty()) listOf(wholeNorm to raw.trim()) else emptyList()
+        extractionNote = null
+      }
+    }
 
     if (segments.isEmpty()) {
       _voiceTrainingState.value = st.copy(
         isListening = false,
         isProcessing = false,
+        lastFullTranscript = raw.trim(),
         errorMessage = "Aucun mot détecté dans cette prise. Réessayez.",
         statusMessage = "",
       )
@@ -964,7 +1032,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val timing = durationMs?.let { " ($it ms)" }.orEmpty()
-    val addedLabel = if (segments.size == 1) {
+    val addedLabel = extractionNote ?: if (segments.size == 1) {
       "Prise ajoutée : « ${segments.first().first} »$timing."
     } else {
       "${segments.size} variantes ajoutées$timing."
@@ -972,6 +1040,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _voiceTrainingState.value = st.copy(
       isListening = false,
       isProcessing = false,
+      lastFullTranscript = raw.trim(),
       errorMessage = null,
       takes = updated,
       statusMessage = "$addedLabel Enregistrez encore si vous voulez capturer d'autres prononciations.",
@@ -987,7 +1056,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun saveVoiceTrainingAliases() {
     val st = _voiceTrainingState.value
-    val targetTrimmed = st.targetTerm.trim()
+    val targetTrimmed = if (st.mode == VoiceTrainingMode.FULL_PHRASE) {
+      st.promptSentence.trim().ifBlank { st.targetTerm.trim() }
+    } else {
+      st.targetTerm.trim()
+    }
     if (targetTrimmed.isEmpty()) return
 
     val toAdd = st.takes
@@ -999,9 +1072,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
 
+    val shouldProtectWord = st.alsoProtectTarget && st.mode != VoiceTrainingMode.FULL_PHRASE
+    val protectTarget = st.targetTerm.trim()
     val nextAliases = _settings.value.voiceAliases + toAdd
-    val nextProtected = if (st.alsoProtectTarget) {
-      _settings.value.protectedTerms + targetTrimmed
+    val nextProtected = if (shouldProtectWord && protectTarget.isNotEmpty()) {
+      _settings.value.protectedTerms + protectTarget
     } else {
       _settings.value.protectedTerms
     }
@@ -1009,7 +1084,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       preferences.update {
         it.copy(
           voiceAliases = it.voiceAliases + toAdd,
-          protectedTerms = if (st.alsoProtectTarget) it.protectedTerms + targetTrimmed else it.protectedTerms,
+          protectedTerms = if (shouldProtectWord && protectTarget.isNotEmpty()) {
+            it.protectedTerms + protectTarget
+          } else {
+            it.protectedTerms
+          },
         )
       }
     }

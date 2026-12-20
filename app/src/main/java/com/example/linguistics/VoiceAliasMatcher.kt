@@ -249,6 +249,119 @@ object VoiceAliasMatcher {
     return VoiceAliasResult(sb.toString(), replacements)
   }
 
+  /**
+   * Generates natural French/bilingual sample sentences containing the exact target term
+   * so users can train pronunciation in context rather than saying isolated words.
+   */
+  fun generateTrainingSentences(targetTerm: String): List<String> {
+    val clean = targetTerm.trim()
+    if (clean.isEmpty()) return emptyList()
+    return listOf(
+      "Je vais utiliser $clean maintenant.",
+      "Peux-tu vérifier $clean sur la tablette ?",
+      "J'ouvre $clean pour continuer le projet.",
+    )
+  }
+
+  /**
+   * Aligns a spoken transcript against a template sentence containing [targetTerm] and extracts
+   * the word(s) actually heard in place of [targetTerm]. Returns null if alignment is ambiguous.
+   */
+  fun extractHeardVariantFromPhrase(
+    templateSentence: String,
+    targetTerm: String,
+    rawTranscript: String,
+  ): String? {
+    val target = targetTerm.trim()
+    val template = templateSentence.trim()
+    if (target.isEmpty() || template.isEmpty() || rawTranscript.isBlank()) return null
+
+    val targetIdx = template.indexOf(target, ignoreCase = true)
+    if (targetIdx < 0) return null
+
+    val beforeRaw = template.substring(0, targetIdx)
+    val afterRaw = template.substring(targetIdx + target.length)
+
+    val prefixWords = wordTokenRegex.findAll(beforeRaw).map { normalizePlain(it.value) }.toList()
+    val suffixWords = wordTokenRegex.findAll(afterRaw).map { normalizePlain(it.value) }.toList()
+    val targetWordCount = wordTokenRegex.findAll(target).count().coerceAtLeast(1)
+
+    val rawTokens = wordTokenRegex.findAll(rawTranscript)
+      .map { it.value to normalizePlain(it.value) }
+      .toList()
+    if (rawTokens.isEmpty()) return null
+
+    val prefixAnchor = prefixWords.takeLast(2)
+    val suffixAnchor = suffixWords.take(2)
+
+    val extractStart: Int = if (prefixAnchor.isEmpty()) {
+      0
+    } else {
+      val anchorLen = prefixAnchor.size
+      var matchedEnd: Int? = null
+      var bestScore = -1.0
+      for (i in 0..(rawTokens.size - anchorLen)) {
+        val score = sequenceMatchScore(prefixAnchor, rawTokens.subList(i, i + anchorLen).map { it.second })
+        if (score >= 0.78 && score > bestScore) {
+          bestScore = score
+          matchedEnd = i + anchorLen
+        }
+      }
+      // Fall back to matching just the single word immediately before target
+      if (matchedEnd == null && prefixAnchor.size > 1) {
+        val lastWord = prefixAnchor.last()
+        var bestSingle = -1.0
+        for (i in rawTokens.indices) {
+          val s = similarity(lastWord, rawTokens[i].second)
+          if (s >= 0.80 && s > bestSingle) {
+            bestSingle = s
+            matchedEnd = i + 1
+          }
+        }
+      }
+      matchedEnd ?: return null
+    }
+
+    val extractEnd: Int = if (suffixAnchor.isEmpty()) {
+      rawTokens.size
+    } else {
+      val anchorLen = suffixAnchor.size
+      var matchedStart: Int? = null
+      var bestScore = -1.0
+      for (i in extractStart..(rawTokens.size - anchorLen)) {
+        val score = sequenceMatchScore(suffixAnchor, rawTokens.subList(i, i + anchorLen).map { it.second })
+        if (score >= 0.78 && score > bestScore) {
+          bestScore = score
+          matchedStart = i
+        }
+      }
+      // Fall back to matching just the single word immediately after target
+      if (matchedStart == null && suffixAnchor.size > 1) {
+        val firstWord = suffixAnchor.first()
+        var bestSingle = -1.0
+        for (i in extractStart until rawTokens.size) {
+          val s = similarity(firstWord, rawTokens[i].second)
+          if (s >= 0.80 && s > bestSingle) {
+            bestSingle = s
+            matchedStart = i
+          }
+        }
+      }
+      matchedStart ?: return null
+    }
+
+    if (extractStart >= extractEnd || extractEnd > rawTokens.size) return null
+    val spanLength = extractEnd - extractStart
+    if (spanLength > targetWordCount + 4) return null
+
+    return rawTokens.subList(extractStart, extractEnd).joinToString(" ") { it.first }
+  }
+
+  private fun sequenceMatchScore(expected: List<String>, actual: List<String>): Double {
+    if (expected.isEmpty() || expected.size != actual.size) return 0.0
+    return expected.indices.map { similarity(expected[it], actual[it]) }.average()
+  }
+
   private data class Candidate(
     val original: String,
     val normalized: String,

@@ -289,6 +289,24 @@ sealed interface VoiceUiState {
   ) : VoiceUiState
 }
 
+enum class VoiceTrainingMode(
+  val label: String,
+  val hint: String,
+) {
+  ISOLATED_WORD(
+    label = "Mot isolé",
+    hint = "Prononcez le mot plusieurs fois, prise par prise ou séparé par des pauses.",
+  ),
+  PHRASE_EXTRACT(
+    label = "Phrase → mot",
+    hint = "Lisez la phrase naturellement : LexBoard extrait ce qui a été entendu à la place du mot cible.",
+  ),
+  FULL_PHRASE(
+    label = "Phrase complète",
+    hint = "Prononcez la phrase entière : tout ce qui est entendu sera remplacé par la phrase cible.",
+  ),
+}
+
 data class VoiceTrainingTake(
   val id: String,
   val heardNormalized: String,
@@ -300,6 +318,10 @@ data class VoiceTrainingTake(
 data class VoiceTrainingState(
   val isOpen: Boolean = false,
   val targetTerm: String = "",
+  val mode: VoiceTrainingMode = VoiceTrainingMode.ISOLATED_WORD,
+  val promptSentence: String = "",
+  val suggestedPrompts: List<String> = emptyList(),
+  val lastFullTranscript: String = "",
   val isListening: Boolean = false,
   val isProcessing: Boolean = false,
   val statusMessage: String = "",
