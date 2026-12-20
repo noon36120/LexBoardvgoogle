@@ -196,7 +196,7 @@ class LocalCorrectionEngine(
         .filter { it.replacement.isNotEmpty() }
         .sortedByDescending { it.startIndex }
         .forEach { suggestion ->
-          if (suggestion.startIndex >= 0 && suggestion.endIndex <= sb.length) {
+          if (suggestion.startIndex >= 0 && suggestion.startIndex <= suggestion.endIndex && suggestion.endIndex <= sb.length) {
             sb.replace(suggestion.startIndex, suggestion.endIndex, suggestion.replacement)
           }
         }
@@ -206,8 +206,8 @@ class LocalCorrectionEngine(
     // Step 2: Punctuation spacing & basic final punctuation
     processed = processed.replace(Regex("""[ \t]+"""), " ").trim()
     if (languageMode == LanguageMode.FRENCH || (languageMode == LanguageMode.BILINGUAL && dominant == DetectedTokenLanguage.FRENCH)) {
-      // French non-breaking thin space before ; : ! ? (avoiding URLs / shortcuts)
-      processed = processed.replace(Regex("""(?<!https|http)(?<=[A-Za-zÀ-ÖØ-öø-ÿ0-9)])([;!?])"""), " $1")
+      // French non-breaking thin space before ; ! ? (fixed-length lookbehinds for Android ICU safety)
+      processed = processed.replace(Regex("""(?<!https)(?<!http)(?<=[A-Za-zÀ-ÖØ-öø-ÿ0-9)])([;!?])"""), " $1")
     } else {
       processed = processed.replace(Regex("""\s+([.,;!?])"""), "$1")
     }

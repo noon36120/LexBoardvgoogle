@@ -189,22 +189,26 @@ class VoiceModelRepository(private val context: Context) {
     for (engineId in knownEngines) {
       val dir = File(modelsRoot, engineId)
       if (!dir.exists() || !dir.isDirectory) continue
-      dir.listFiles()
-        ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".sha256") }
-        ?.forEach { file ->
-          val preset = catalog.firstOrNull { it.engineId == engineId && it.fileName == file.name }
-          val shaFile = File(dir, "${file.name}.sha256")
-          val shaShort = if (shaFile.exists()) shaFile.readText().trim().take(12) else "non vérifié"
-          found += InstalledVoiceModel(
-            engineId = engineId,
-            presetId = preset?.id,
-            fileName = file.name,
-            sizeBytes = file.length(),
-            sha256Short = shaShort,
-            absolutePath = file.absolutePath,
-            importedAtMillis = file.lastModified(),
-          )
-        }
+      runCatching {
+        dir.listFiles()
+          ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".sha256") }
+          ?.forEach { file ->
+            val preset = catalog.firstOrNull { it.engineId == engineId && it.fileName == file.name }
+            val shaFile = File(dir, "${file.name}.sha256")
+            val shaShort = runCatching {
+              if (shaFile.exists()) shaFile.readText().trim().take(12) else "non vérifié"
+            }.getOrDefault("non vérifié")
+            found += InstalledVoiceModel(
+              engineId = engineId,
+              presetId = preset?.id,
+              fileName = file.name,
+              sizeBytes = file.length(),
+              sha256Short = shaShort,
+              absolutePath = file.absolutePath,
+              importedAtMillis = file.lastModified(),
+            )
+          }
+      }
     }
     _installedModels.value = found.sortedByDescending { it.importedAtMillis }
   }
@@ -277,8 +281,8 @@ class VoiceModelRepository(private val context: Context) {
       return Result.failure(SecurityException("Seuls les téléchargements HTTPS sont autorisés."))
     }
 
-    activeDownloadJob = jobHandle
     return withContext(Dispatchers.IO) {
+      activeDownloadJob = jobHandle ?: currentCoroutineContext()[Job]
       val engineDir = safeEngineDir(preset.engineId)
       val safeName = sanitizeFileName(preset.fileName)
       val destFile = File(engineDir, safeName)
@@ -372,13 +376,19 @@ class VoiceModelRepository(private val context: Context) {
   }
 
   fun deleteModel(model: InstalledVoiceModel) {
-    val file = File(model.absolutePath)
-    if (file.canonicalPath.startsWith(modelsRoot.canonicalPath)) {
-      file.delete()
-      File(file.parentFile, "${file.name}.sha256").delete()
+    runCatching {
+      val file = File(model.absolutePath)
+      if (file.canonicalPath.startsWith(modelsRoot.canonicalPath)) {
+        file.delete()
+        File(file.parentFile, "${file.name}.sha256").delete()
+      }
+      refreshInstalled()
+      _operationState.value = ModelDownloadState.Success("Modèle « ${model.fileName} » supprimé.")
+    }.onFailure { err ->
+      _operationState.value = ModelDownloadState.Error(
+        err.localizedMessage ?: "Impossible de supprimer « ${model.fileName} »."
+      )
     }
-    refreshInstalled()
-    _operationState.value = ModelDownloadState.Success("Modèle « ${model.fileName} » supprimé.")
   }
 
   fun computeSha256(file: File): String {
@@ -405,7 +415,7 @@ class VoiceModelRepository(private val context: Context) {
         instanceFollowRedirects = false
         connectTimeout = 15_000
         readTimeout = 30_000
-        setRequestProperty("User-Agent", "LexBoard-Android/0.1.4")
+        setRequestProperty("User-Agent", "LexBoard-Android/0.1.5")
       }
       val code = conn.responseCode
       if (code in listOf(301, 302, 303, 307, 308)) {

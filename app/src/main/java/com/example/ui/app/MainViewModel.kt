@@ -119,6 +119,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val modelOperationState: StateFlow<ModelDownloadState> = voiceEngineManager.modelRepository.operationState
   val modelCatalog: List<VoiceModelPreset> = voiceEngineManager.modelRepository.catalog
 
+  private val _selectedModelFileName = MutableStateFlow<String?>(null)
+  val selectedModelFileName: StateFlow<String?> = _selectedModelFileName.asStateFlow()
+
   private var modelDownloadJob: Job? = null
 
   init {
@@ -151,10 +154,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun refreshSystemInfo(current: LexBoardSettings = _settings.value) {
-    val (activeEngine, mem) = voiceEngineManager.resolveActiveEngine(current)
-    _memorySnapshot.value = mem
-    _engines.value = voiceEngineManager.availableEngines(current)
-    _activeEngineName.value = activeEngine.name
+    runCatching {
+      val (activeEngine, mem) = voiceEngineManager.resolveActiveEngine(current)
+      _memorySnapshot.value = mem
+      _engines.value = voiceEngineManager.availableEngines(current)
+      _activeEngineName.value = activeEngine.name
+    }
   }
 
   fun clearStatusBanner() {
@@ -424,9 +429,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
 
+    val preferred = voiceEngineManager.availableEngines(currentSettings)
+      .firstOrNull { it.id == currentSettings.selectedVoiceEngineId }
     val (activeEngine, _) = voiceEngineManager.resolveActiveEngine(currentSettings)
+    val displayEngineName = if (preferred != null && preferred.id != activeEngine.id && !preferred.isInstalled) {
+      "${activeEngine.name} (secours : ${preferred.name})"
+    } else {
+      activeEngine.name
+    }
     _voiceState.value = VoiceUiState.Listening(
-      engineName = activeEngine.name,
+      engineName = displayEngineName,
       isLocal = activeEngine.isLocal,
     )
 
@@ -436,7 +448,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       preferOffline = currentSettings.localOnlyPrivacy || currentSettings.voiceOperationMode != VoiceOperationMode.ONLINE,
       onPartial = { partial ->
         _voiceState.value = VoiceUiState.Listening(
-          engineName = activeEngine.name,
+          engineName = displayEngineName,
           isLocal = activeEngine.isLocal,
           partialText = partial,
         )
@@ -458,7 +470,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           protectedTerms = currentSettings.protectedTerms,
         )
         _voiceState.value = VoiceUiState.Result(
-          engineName = activeEngine.name,
+          engineName = displayEngineName,
           rawText = raw,
           processedText = report.processedText,
           isLocal = activeEngine.isLocal,
@@ -516,7 +528,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun selectVoiceEngine(engineId: String) {
+    _selectedModelFileName.value = voiceEngineManager.modelRepository
+      .installedForEngine(engineId)
+      .firstOrNull()
+      ?.fileName
     viewModelScope.launch { preferences.update { it.copy(selectedVoiceEngineId = engineId) } }
+  }
+
+  fun selectModelFileForTest(fileName: String?) {
+    _selectedModelFileName.value = fileName
   }
 
   fun setWhisperTier(tier: String) {
@@ -595,7 +615,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun downloadModelPreset(preset: VoiceModelPreset) {
     modelDownloadJob?.cancel()
     modelDownloadJob = viewModelScope.launch {
-      voiceEngineManager.modelRepository.downloadPreset(preset, modelDownloadJob)
+      voiceEngineManager.modelRepository.downloadPreset(preset)
       refreshSystemInfo(_settings.value)
     }
   }

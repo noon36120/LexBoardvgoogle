@@ -10,8 +10,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 class ClipboardRepository(context: Context) {
+  private val appContext = context.applicationContext
   private val clipboardManager =
-    context.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    appContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
   private val _entries = MutableStateFlow<List<ClipboardEntry>>(emptyList())
   val entries: StateFlow<List<ClipboardEntry>> = _entries.asStateFlow()
@@ -33,7 +34,7 @@ class ClipboardRepository(context: Context) {
     val text = runCatching {
       val clip = clipboardManager.primaryClip
       if (clip != null && clip.itemCount > 0) {
-        clip.getItemAt(0).coerceToText(null)?.toString()
+        clip.getItemAt(0).coerceToText(appContext)?.toString()
       } else {
         null
       }

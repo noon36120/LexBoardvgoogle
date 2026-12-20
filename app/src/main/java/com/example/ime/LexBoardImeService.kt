@@ -13,6 +13,7 @@ import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
@@ -87,10 +88,16 @@ class LexBoardImeService :
   private var canUndo by mutableStateOf(false)
   private var canRedo by mutableStateOf(false)
 
+  private fun moveToState(target: Lifecycle.State) {
+    if (lifecycleRegistry.currentState != Lifecycle.State.DESTROYED) {
+      runCatching { lifecycleRegistry.currentState = target }
+    }
+  }
+
   override fun onCreate() {
     super.onCreate()
     savedStateRegistryController.performRestore(null)
-    lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+    moveToState(Lifecycle.State.CREATED)
 
     preferences = LexBoardPreferences(this)
     clipboardRepository = ClipboardRepository(this)
@@ -105,8 +112,14 @@ class LexBoardImeService :
   }
 
   override fun onCreateInputView(): View {
-    lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-    lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    moveToState(Lifecycle.State.RESUMED)
+
+    // Attach ViewTree owners to the SoftInputWindow decorView so Compose popups & ripples never throw.
+    window?.window?.decorView?.let { decor ->
+      decor.setViewTreeLifecycleOwner(this)
+      decor.setViewTreeViewModelStoreOwner(this)
+      decor.setViewTreeSavedStateRegistryOwner(this)
+    }
 
     val composeView = ComposeView(this).apply {
       setViewTreeLifecycleOwner(this@LexBoardImeService)
@@ -116,7 +129,9 @@ class LexBoardImeService :
       setContent {
         val settings by settingsFlow.collectAsState()
         val clipboardEntries by clipboardRepository.entries.collectAsState()
-        val (activeEngine, _) = voiceEngineManager.resolveActiveEngine(settings)
+        val activeEngine = remember(settings.selectedVoiceEngineId, settings.whisperModelTier, settings.voiceOperationMode, settings.localOnlyPrivacy, settings.remoteAudioConsentGranted) {
+          voiceEngineManager.resolveActiveEngine(settings).first
+        }
 
         LexBoardKeyboard(
           settings = settings,
@@ -188,16 +203,20 @@ class LexBoardImeService :
 
   override fun onFinishInputView(finishingInput: Boolean) {
     super.onFinishInputView(finishingInput)
-    voiceEngineManager.androidSpeechEngine.cancel()
+    if (::voiceEngineManager.isInitialized) {
+      voiceEngineManager.androidSpeechEngine.cancel()
+    }
     voiceState = VoiceUiState.Idle
   }
 
   override fun onDestroy() {
-    super.onDestroy()
-    voiceEngineManager.releaseAll()
+    if (::voiceEngineManager.isInitialized) {
+      voiceEngineManager.releaseAll()
+    }
     serviceScope.cancel()
-    lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+    moveToState(Lifecycle.State.DESTROYED)
     store.clear()
+    super.onDestroy()
   }
 
   private fun handleCharacter(text: String, settings: LexBoardSettings) {
@@ -457,8 +476,15 @@ class LexBoardImeService :
       )
       return
     }
+    val preferred = voiceEngineManager.availableEngines(settings)
+      .firstOrNull { it.id == settings.selectedVoiceEngineId }
     val (activeEngine, _) = voiceEngineManager.resolveActiveEngine(settings)
-    voiceState = VoiceUiState.Listening(engineName = activeEngine.name, isLocal = activeEngine.isLocal)
+    val displayEngineName = if (preferred != null && preferred.id != activeEngine.id && !preferred.isInstalled) {
+      "${activeEngine.name} (secours : ${preferred.name})"
+    } else {
+      activeEngine.name
+    }
+    voiceState = VoiceUiState.Listening(engineName = displayEngineName, isLocal = activeEngine.isLocal)
 
     voiceEngineManager.androidSpeechEngine.startListening(
       languageMode = settings.languageMode,
@@ -466,7 +492,7 @@ class LexBoardImeService :
       preferOffline = settings.localOnlyPrivacy || settings.voiceOperationMode != com.example.model.VoiceOperationMode.ONLINE,
       onPartial = { partial ->
         voiceState = VoiceUiState.Listening(
-          engineName = activeEngine.name,
+          engineName = displayEngineName,
           isLocal = activeEngine.isLocal,
           partialText = partial,
         )
@@ -488,7 +514,7 @@ class LexBoardImeService :
           protectedTerms = settings.protectedTerms,
         )
         voiceState = VoiceUiState.Result(
-          engineName = activeEngine.name,
+          engineName = displayEngineName,
           rawText = raw,
           processedText = report.processedText,
           isLocal = activeEngine.isLocal,
@@ -501,14 +527,18 @@ class LexBoardImeService :
   }
 
   private fun showImePicker() {
-    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-    imm.showInputMethodPicker()
+    runCatching {
+      val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+      imm.showInputMethodPicker()
+    }
   }
 
   private fun openCompanionApp() {
-    val intent = Intent(this, MainActivity::class.java).apply {
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching {
+      val intent = Intent(this, MainActivity::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      startActivity(intent)
     }
-    startActivity(intent)
   }
 }

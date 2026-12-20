@@ -20,11 +20,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -49,7 +50,6 @@ import com.example.model.VoiceModelPreset
 import com.example.model.VoiceOperationMode
 import com.example.model.VoiceUiState
 import com.example.ui.theme.LexAmber
-import com.example.ui.theme.LexAmberContainer
 import com.example.ui.theme.LexBlueContainer
 import com.example.ui.theme.LexBluePrimary
 import com.example.ui.theme.LexBlueStrong
@@ -72,6 +72,8 @@ fun VoiceAndCompareScreen(
   modelCatalog: List<VoiceModelPreset>,
   installedModels: List<InstalledVoiceModel>,
   modelOperationState: ModelDownloadState,
+  selectedModelFileName: String?,
+  onSelectModelFile: (String?) -> Unit,
   onSelectOperationMode: (VoiceOperationMode) -> Unit,
   onSelectEngine: (String) -> Unit,
   onSelectWhisperTier: (String) -> Unit,
@@ -141,9 +143,15 @@ fun VoiceAndCompareScreen(
         }
       }
 
-      // Live Dictation Test Card
+      // Live Dictation Test Card with embedded engine & model selector
+      val selectedEngine = engines.firstOrNull { it.id == settings.selectedVoiceEngineId } ?: engines.firstOrNull()
+      val installedForSelected = installedModels.filter { it.engineId == settings.selectedVoiceEngineId }
+      val effectiveModelFile = selectedModelFileName
+        ?.takeIf { name -> installedForSelected.any { it.fileName == name } }
+        ?: installedForSelected.firstOrNull()?.fileName
+
       Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag("dictation_test_bench_card"),
         shape = RoundedCornerShape(14.dp),
         color = LexSurface,
         border = BorderStroke(1.dp, LexOutline),
@@ -175,6 +183,133 @@ fun VoiceAndCompareScreen(
             }
           }
 
+          // Engine selector right inside the test bench (synced with app setting)
+          Text(
+            text = "Moteur / modèle à tester :",
+            style = MaterialTheme.typography.labelMedium,
+            color = LexTextSecondary,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            engines.forEach { engine ->
+              val isSelected = settings.selectedVoiceEngineId == engine.id
+              val shortName = engine.name.substringBefore(" (")
+              Surface(
+                modifier = Modifier
+                  .minimumInteractiveComponentSize()
+                  .clickable { onSelectEngine(engine.id) }
+                  .testTag("bench_engine_${engine.id}"),
+                shape = RoundedCornerShape(10.dp),
+                color = if (isSelected) LexBlueContainer else LexSurfaceVariant,
+                border = BorderStroke(1.dp, if (isSelected) LexBluePrimary else LexOutline),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Icon(
+                    imageVector = if (isSelected) Icons.Filled.CheckCircle else if (engine.isLocal) Icons.Filled.CloudOff else Icons.Filled.Lock,
+                    contentDescription = null,
+                    tint = when {
+                      isSelected -> LexBluePrimary
+                      engine.isInstalled -> LexEmerald
+                      else -> LexAmber
+                    },
+                    modifier = Modifier.size(15.dp),
+                  )
+                  Text(
+                    text = shortName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isSelected) LexBluePrimary else LexTextPrimary,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                  )
+                }
+              }
+            }
+          }
+
+          // Quick Whisper tier selector when Whisper.cpp is chosen in the bench
+          if (settings.selectedVoiceEngineId == "whisper_cpp") {
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text("Taille :", style = MaterialTheme.typography.labelSmall, color = LexTextSecondary)
+              listOf("Tiny", "Base", "Small").forEach { tier ->
+                val tierSelected = settings.whisperModelTier == tier
+                Surface(
+                  modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { onSelectWhisperTier(tier) }
+                    .testTag("bench_whisper_tier_${tier.lowercase()}"),
+                  shape = RoundedCornerShape(8.dp),
+                  color = if (tierSelected) LexBlueContainer else LexSurfaceVariant,
+                  border = BorderStroke(1.dp, if (tierSelected) LexBluePrimary else LexOutline),
+                ) {
+                  Text(
+                    text = tier,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (tierSelected) LexBluePrimary else LexTextPrimary,
+                    fontWeight = if (tierSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                  )
+                }
+              }
+            }
+          }
+
+          // Installed local file selector when present on device for the chosen engine
+          if (installedForSelected.isNotEmpty()) {
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              installedForSelected.forEach { model ->
+                val fileSelected = effectiveModelFile == model.fileName
+                Surface(
+                  modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { onSelectModelFile(model.fileName) }
+                    .testTag("bench_file_${model.fileName}"),
+                  shape = RoundedCornerShape(8.dp),
+                  color = if (fileSelected) LexEmeraldContainer else LexSurfaceVariant,
+                  border = BorderStroke(1.dp, if (fileSelected) LexEmerald else LexOutline),
+                ) {
+                  Text(
+                    text = "${model.fileName} (${"%.0f".format(model.sizeMb)} Mo)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (fileSelected) LexEmerald else LexTextSecondary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                  )
+                }
+              }
+            }
+          }
+
+          // Honest runtime note showing what will actually execute when pressing Dicter
+          if (selectedEngine != null) {
+            val fileSuffix = effectiveModelFile?.let { " · $it" }.orEmpty()
+            val runtimeMessage = when {
+              selectedEngine.isInstalled ->
+                "Prêt pour le test réel : ${selectedEngine.name}."
+              selectedEngine.id == "remote_guarded" ->
+                "Service distant non configuré / bloqué : le test en direct utilisera Android SpeechRecognizer."
+              else ->
+                "Sélection : ${selectedEngine.name}$fileSuffix — module natif non intégré, le test en direct basculera sur Android SpeechRecognizer."
+            }
+            Text(
+              text = runtimeMessage,
+              style = MaterialTheme.typography.labelSmall,
+              color = if (selectedEngine.isInstalled) LexEmerald else LexAmber,
+            )
+          }
+
           when (voiceState) {
             is VoiceUiState.Listening -> Text(
               text = voiceState.partialText.ifBlank { "Écoute en cours avec ${voiceState.engineName}…" },
@@ -184,6 +319,11 @@ fun VoiceAndCompareScreen(
             is VoiceUiState.Result -> {
               Surface(shape = RoundedCornerShape(10.dp), color = LexSurfaceVariant, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Text(
+                    text = "Transcrit avec : ${voiceState.engineName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LexBluePrimary,
+                  )
                   Text("Brut : ${voiceState.rawText}", style = MaterialTheme.typography.bodyMedium, color = LexTextSecondary)
                   Text("Traité : ${voiceState.processedText}", style = MaterialTheme.typography.bodyLarge, color = LexTextPrimary)
                   Button(onClick = { onInsertDictatedText(voiceState.processedText) }) {
@@ -252,22 +392,32 @@ fun VoiceAndCompareScreen(
       )
 
       // Engines List & Status
+      Text(
+        text = "Moteurs vocaux (touchez une carte pour sélectionner)",
+        style = MaterialTheme.typography.titleMedium,
+        color = LexTextPrimary,
+      )
       engines.forEach { engine ->
         val selected = settings.selectedVoiceEngineId == engine.id
         Surface(
           modifier = Modifier
             .fillMaxWidth()
-            .clickable { onSelectEngine(engine.id) },
+            .clickable { onSelectEngine(engine.id) }
+            .testTag("engine_card_${engine.id}"),
           shape = RoundedCornerShape(14.dp),
           color = if (selected) LexBlueContainer.copy(alpha = 0.6f) else LexSurface,
-          border = BorderStroke(1.dp, if (selected) LexBluePrimary else LexOutline),
+          border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) LexBluePrimary else LexOutline),
         ) {
           Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
               Icon(
-                imageVector = if (engine.isLocal) Icons.Filled.CloudOff else Icons.Filled.Lock,
+                imageVector = if (selected) Icons.Filled.CheckCircle else if (engine.isLocal) Icons.Filled.CloudOff else Icons.Filled.Lock,
                 contentDescription = null,
-                tint = if (engine.isLocal) LexEmerald else LexAmber,
+                tint = when {
+                  selected -> LexBluePrimary
+                  engine.isLocal -> LexEmerald
+                  else -> LexAmber
+                },
                 modifier = Modifier.size(18.dp),
               )
               Text(
@@ -276,6 +426,20 @@ fun VoiceAndCompareScreen(
                 color = LexTextPrimary,
                 modifier = Modifier.weight(1f),
               )
+              if (selected) {
+                Surface(
+                  shape = RoundedCornerShape(6.dp),
+                  color = LexBlueStrong,
+                ) {
+                  Text(
+                    text = "Actif",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LexTextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  )
+                }
+              }
               Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = if (engine.isInstalled) LexEmeraldContainer else LexSurfaceVariant,

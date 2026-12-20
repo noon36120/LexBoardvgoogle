@@ -2,9 +2,6 @@ name: Compiler LexBoard (Android)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
 
 concurrency:
   group: android-${{ github.ref }}

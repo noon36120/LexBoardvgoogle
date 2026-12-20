@@ -81,6 +81,7 @@ fun LexBoardCompanionApp(
   val clipboardEntries by viewModel.clipboardEntries.collectAsStateWithLifecycle()
   val installedModels by viewModel.installedModels.collectAsStateWithLifecycle()
   val modelOperationState by viewModel.modelOperationState.collectAsStateWithLifecycle()
+  val selectedModelFileName by viewModel.selectedModelFileName.collectAsStateWithLifecycle()
   val correctionReport by viewModel.correctionReport.collectAsStateWithLifecycle()
   val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
   val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
@@ -230,11 +231,19 @@ fun LexBoardCompanionApp(
               canUndo = canUndo,
               canRedo = canRedo,
               onOpenImeSettings = {
-                context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                runCatching {
+                  context.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                }.onFailure {
+                  viewModel.showToastMessage("Impossible d'ouvrir les paramètres clavier.")
+                }
               },
               onOpenImePicker = {
-                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                imm.showInputMethodPicker()
+                runCatching {
+                  val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                  imm.showInputMethodPicker()
+                }.onFailure {
+                  viewModel.showToastMessage("Impossible d'ouvrir le sélecteur de clavier.")
+                }
               },
               onSandboxValueChange = viewModel::updateSandboxDirect,
               onLoadSample = viewModel::loadSampleSentence,
@@ -293,6 +302,8 @@ fun LexBoardCompanionApp(
               modelCatalog = viewModel.modelCatalog,
               installedModels = installedModels,
               modelOperationState = modelOperationState,
+              selectedModelFileName = selectedModelFileName,
+              onSelectModelFile = viewModel::selectModelFileForTest,
               onSelectOperationMode = viewModel::setVoiceOperationMode,
               onSelectEngine = viewModel::selectVoiceEngine,
               onSelectWhisperTier = viewModel::setWhisperTier,
@@ -301,7 +312,12 @@ fun LexBoardCompanionApp(
               onCancelDownload = viewModel::cancelModelDownload,
               onImportForEngine = { engineId ->
                 pendingModelImportEngineId = engineId
-                modelFilePickerLauncher.launch(arrayOf("*/*"))
+                runCatching {
+                  modelFilePickerLauncher.launch(arrayOf("*/*"))
+                }.onFailure {
+                  pendingModelImportEngineId = null
+                  viewModel.showToastMessage("Aucun sélecteur de fichiers disponible sur l'appareil.")
+                }
               },
               onDeleteModel = viewModel::deleteInstalledModel,
               onStartStopDictation = ::triggerDictation,

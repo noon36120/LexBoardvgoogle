@@ -50,7 +50,7 @@ class LexBoardPreferences(private val context: Context) {
 
   val settingsFlow: Flow<LexBoardSettings> = context.lexBoardDataStore.data
     .catch { error ->
-      if (error is IOException) {
+      if (error is IOException || error is androidx.datastore.core.CorruptionException) {
         emit(androidx.datastore.preferences.core.emptyPreferences())
       } else {
         throw error
