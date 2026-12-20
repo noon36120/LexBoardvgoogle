@@ -1,5 +1,6 @@
 {
-  "name": "",
-  "description": "",
+  "name": "LexBoard",
+  "description": "Clavier Android bilingue intelligent FR/EN inspiré de Samsung, local-first avec correction contextuelle, protection des termes techniques et dictée vocale modulaire.",
   "requestFramePermissions": [],
-  "majorCapabil
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

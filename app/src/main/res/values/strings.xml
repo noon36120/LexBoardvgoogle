@@ -1,3 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">My Application</string>
+    <string name="app_name">LexBoard</string>
+    <string name="ime_name">LexBoard</string>
+    <string name="ime_subtype_bilingual">Français + English</string>
+    <string name="ime_subtype_fr">Français (FR)</string>
+    <string name="ime_subtype_en_uk">English (UK)</string>
+    <string name="ime_subtype_en_us">English (US)</string>
+    <string name="app_slogan">Your keyboard. Your languages. Your words.</string>
+    <string name="cd_clipboard">Presse-papiers</string>
+    <string name="cd_undo">Annuler</string>
+    <string name="cd_redo">Rétablir</string>
+    <string name="cd_tools">Outils du clavier</string>
+    <string name="cd_layout">Langues et disposition</string>
+    <string name="cd_writing">Outils de rédaction et correction</string>
+    <string name="cd_settings">Réglages</string>
+    <string name="cd_dictation">Dictée vocale</string>
+    <string name="cd_more_menu">Menu supplémentaire</string>
+    <string name="cd_shift">Majuscule</string>
+    <string name="cd_backspace">Effacer à gauche</string>
+    <string name="cd_delete_forward">Supprimer à droite</string>
+    <string name="cd_enter">Entrée</string>
+    <string name="cd_globe">Changer de clavier Android</string>
+    <string name="cd_cursor_left">Déplacer le curseur à gauche</string>
+    <string name="cd_cursor_right">Déplacer le curseur à droite</string>
+    <string name="cd_ctrl">Touche Ctrl</string>
+    <string name="cd_symbols">Symboles et ponctuation</string>
+    <string name="cd_spacebar">Barre d\'espace et langue active</string>
 </resources>

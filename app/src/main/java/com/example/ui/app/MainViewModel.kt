@@ -1,0 +1,575 @@
+package com.example.ui.app
+
+import android.app.Application
+import android.content.Context
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.ClipboardRepository
+import com.example.data.LexBoardPreferences
+import com.example.data.MemoryMonitor
+import com.example.linguistics.LocalCorrectionEngine
+import com.example.model.ClipboardEntry
+import com.example.model.CorrectionReport
+import com.example.model.EnglishVariant
+import com.example.model.KeyboardLayer
+import com.example.model.KeyboardPanel
+import com.example.model.LanguageMode
+import com.example.model.LexBoardSettings
+import com.example.model.MemorySnapshot
+import com.example.model.PostDictationMode
+import com.example.model.ShiftState
+import com.example.model.VoiceEngineDescriptor
+import com.example.model.VoiceOperationMode
+import com.example.model.VoiceUiState
+import com.example.model.WritingProfile
+import com.example.voice.VoiceEngineManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+enum class CompanionTab(val label: String) {
+  KEYBOARD("Clavier"),
+  LANGUAGES("Langues"),
+  VOICE("Voix"),
+  PRIVACY("Mémoire"),
+  SETTINGS("Réglages"),
+}
+
+data class ImeSystemStatus(
+  val isEnabled: Boolean = false,
+  val isSelected: Boolean = false,
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+  private val preferences = LexBoardPreferences(application)
+  val clipboardRepository = ClipboardRepository(application)
+  private val memoryMonitor = MemoryMonitor(application)
+  private val voiceEngineManager = VoiceEngineManager(application, memoryMonitor)
+  private val correctionEngine = LocalCorrectionEngine()
+
+  private val _settings = MutableStateFlow(LexBoardSettings())
+  val settings: StateFlow<LexBoardSettings> = _settings.asStateFlow()
+
+  private val _imeStatus = MutableStateFlow(ImeSystemStatus())
+  val imeStatus: StateFlow<ImeSystemStatus> = _imeStatus.asStateFlow()
+
+  private val _memorySnapshot = MutableStateFlow(memoryMonitor.snapshot())
+  val memorySnapshot: StateFlow<MemorySnapshot> = _memorySnapshot.asStateFlow()
+
+  private val _engines = MutableStateFlow<List<VoiceEngineDescriptor>>(emptyList())
+  val engines: StateFlow<List<VoiceEngineDescriptor>> = _engines.asStateFlow()
+
+  private val _activeEngineName = MutableStateFlow("Android SpeechRecognizer")
+  val activeEngineName: StateFlow<String> = _activeEngineName.asStateFlow()
+
+  // Embedded interactive LexBoard keyboard sandbox state
+  private val initialSample = "Je vais modifier le build.gradle.kts avant de lancer le workflow GitHub Actions."
+  private val _sandboxValue = MutableStateFlow(
+    TextFieldValue(text = initialSample, selection = TextRange(initialSample.length))
+  )
+  val sandboxValue: StateFlow<TextFieldValue> = _sandboxValue.asStateFlow()
+
+  private val sandboxUndo = ArrayDeque<TextFieldValue>()
+  private val sandboxRedo = ArrayDeque<TextFieldValue>()
+  private val _canUndo = MutableStateFlow(false)
+  val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+  private val _canRedo = MutableStateFlow(false)
+  val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
+
+  private val _shiftState = MutableStateFlow(ShiftState.ON)
+  val shiftState: StateFlow<ShiftState> = _shiftState.asStateFlow()
+
+  private val _ctrlActive = MutableStateFlow(false)
+  val ctrlActive: StateFlow<Boolean> = _ctrlActive.asStateFlow()
+
+  private val _layer = MutableStateFlow(KeyboardLayer.ALPHA)
+  val layer: StateFlow<KeyboardLayer> = _layer.asStateFlow()
+
+  private val _activePanel = MutableStateFlow(KeyboardPanel.NONE)
+  val activePanel: StateFlow<KeyboardPanel> = _activePanel.asStateFlow()
+
+  private val _suggestions = MutableStateFlow<List<String>>(emptyList())
+  val suggestions: StateFlow<List<String>> = _suggestions.asStateFlow()
+
+  private val _correctionReport = MutableStateFlow<CorrectionReport?>(null)
+  val correctionReport: StateFlow<CorrectionReport?> = _correctionReport.asStateFlow()
+
+  private val _voiceState = MutableStateFlow<VoiceUiState>(VoiceUiState.Idle)
+  val voiceState: StateFlow<VoiceUiState> = _voiceState.asStateFlow()
+
+  private val _statusBanner = MutableStateFlow<String?>(null)
+  val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+  private val _showOnlineConsentDialog = MutableStateFlow(false)
+  val showOnlineConsentDialog: StateFlow<Boolean> = _showOnlineConsentDialog.asStateFlow()
+
+  val clipboardEntries: StateFlow<List<ClipboardEntry>> = clipboardRepository.entries
+
+  init {
+    viewModelScope.launch {
+      preferences.settingsFlow.collect { loaded ->
+        _settings.value = loaded
+        clipboardRepository.configure(loaded.clipboardHistoryEnabled, loaded.clipboardRetentionCount)
+        refreshSystemInfo(loaded)
+        recomputeCorrection(loaded, _sandboxValue.value.text)
+      }
+    }
+    refreshImeStatus()
+    refreshSystemInfo(_settings.value)
+    recomputeCorrection(_settings.value, initialSample)
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    voiceEngineManager.releaseAll()
+  }
+
+  fun refreshImeStatus() {
+    val ctx = getApplication<Application>()
+    val imm = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+    val pkg = ctx.packageName
+    val enabled = imm.enabledInputMethodList.any { it.packageName == pkg }
+    val defaultIme = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+    val selected = defaultIme.startsWith("$pkg/")
+    _imeStatus.value = ImeSystemStatus(isEnabled = enabled, isSelected = selected)
+  }
+
+  fun refreshSystemInfo(current: LexBoardSettings = _settings.value) {
+    val (activeEngine, mem) = voiceEngineManager.resolveActiveEngine(current)
+    _memorySnapshot.value = mem
+    _engines.value = voiceEngineManager.availableEngines(current)
+    _activeEngineName.value = activeEngine.name
+  }
+
+  fun clearStatusBanner() {
+    _statusBanner.value = null
+  }
+
+  fun showToastMessage(message: String) {
+    _statusBanner.value = message
+  }
+
+  // --- Sandbox editing driven by the embedded exact Samsung-style keyboard ---
+
+  fun updateSandboxDirect(next: TextFieldValue) {
+    pushUndoState(_sandboxValue.value)
+    _sandboxValue.value = next
+    recomputeCorrection(_settings.value, next.text)
+  }
+
+  fun onSandboxCharacter(text: String) {
+    if (_ctrlActive.value && text.length == 1) {
+      val upper = text[0].uppercaseChar()
+      _ctrlActive.value = false
+      if (upper in listOf('A', 'C', 'V', 'X', 'Z', 'Y')) {
+        onSandboxShortcut(upper)
+        return
+      }
+    }
+    val current = _sandboxValue.value
+    pushUndoState(current)
+    val start = current.selection.min.coerceIn(0, current.text.length)
+    val end = current.selection.max.coerceIn(0, current.text.length)
+    val nextText = current.text.replaceRange(start, end, text)
+    val nextCursor = start + text.length
+    _sandboxValue.value = TextFieldValue(nextText, TextRange(nextCursor))
+    if (_shiftState.value == ShiftState.ON) {
+      _shiftState.value = ShiftState.OFF
+    }
+    recomputeCorrection(_settings.value, nextText)
+  }
+
+  fun onSandboxSpace() {
+    _ctrlActive.value = false
+    onSandboxCharacter(" ")
+    _suggestions.value = emptyList()
+  }
+
+  fun onSandboxBackspace() {
+    val current = _sandboxValue.value
+    val start = current.selection.min.coerceIn(0, current.text.length)
+    val end = current.selection.max.coerceIn(0, current.text.length)
+    if (start == 0 && end == 0) return
+    pushUndoState(current)
+    val nextText: String
+    val nextCursor: Int
+    if (start != end) {
+      nextText = current.text.removeRange(start, end)
+      nextCursor = start
+    } else {
+      nextText = current.text.removeRange(start - 1, start)
+      nextCursor = start - 1
+    }
+    _sandboxValue.value = TextFieldValue(nextText, TextRange(nextCursor))
+    recomputeCorrection(_settings.value, nextText)
+  }
+
+  fun onSandboxForwardDelete() {
+    val current = _sandboxValue.value
+    val start = current.selection.min.coerceIn(0, current.text.length)
+    val end = current.selection.max.coerceIn(0, current.text.length)
+    if (start == current.text.length && end == current.text.length) return
+    pushUndoState(current)
+    val nextText: String
+    val nextCursor: Int
+    if (start != end) {
+      nextText = current.text.removeRange(start, end)
+      nextCursor = start
+    } else {
+      nextText = current.text.removeRange(start, start + 1)
+      nextCursor = start
+    }
+    _sandboxValue.value = TextFieldValue(nextText, TextRange(nextCursor))
+    recomputeCorrection(_settings.value, nextText)
+  }
+
+  fun onSandboxEnter() {
+    _ctrlActive.value = false
+    onSandboxCharacter("\n")
+  }
+
+  fun onSandboxShiftTap() {
+    _shiftState.value = when (_shiftState.value) {
+      ShiftState.OFF -> ShiftState.ON
+      ShiftState.ON -> ShiftState.OFF
+      ShiftState.CAPS_LOCK -> ShiftState.OFF
+    }
+  }
+
+  fun onSandboxShiftDoubleTap() {
+    _shiftState.value = ShiftState.CAPS_LOCK
+  }
+
+  fun onSandboxCtrlToggle() {
+    _ctrlActive.value = !_ctrlActive.value
+  }
+
+  fun onSandboxLayerChange(layer: KeyboardLayer) {
+    _layer.value = layer
+  }
+
+  fun onSandboxMoveCursor(delta: Int) {
+    val current = _sandboxValue.value
+    val target = (current.selection.end + delta).coerceIn(0, current.text.length)
+    _sandboxValue.value = current.copy(selection = TextRange(target))
+  }
+
+  fun onSandboxToolbarAction(panel: KeyboardPanel) {
+    val next = if (_activePanel.value == panel || panel == KeyboardPanel.NONE) KeyboardPanel.NONE else panel
+    _activePanel.value = next
+    if (next == KeyboardPanel.CLIPBOARD) {
+      clipboardRepository.syncFromSystem()
+    } else if (next == KeyboardPanel.WRITING) {
+      recomputeCorrection(_settings.value, _sandboxValue.value.text)
+    } else if (next != KeyboardPanel.DICTATION && _voiceState.value is VoiceUiState.Listening) {
+      voiceEngineManager.androidSpeechEngine.cancel()
+      _voiceState.value = VoiceUiState.Idle
+    }
+  }
+
+  fun onSandboxShortcut(letter: Char) {
+    val current = _sandboxValue.value
+    val start = current.selection.min.coerceIn(0, current.text.length)
+    val end = current.selection.max.coerceIn(0, current.text.length)
+    when (letter.uppercaseChar()) {
+      'A' -> {
+        _sandboxValue.value = current.copy(selection = TextRange(0, current.text.length))
+        _statusBanner.value = "Ctrl+A : Tout sélectionné"
+      }
+      'C' -> {
+        val textToCopy = if (start != end) current.text.substring(start, end) else current.text
+        if (textToCopy.isNotEmpty()) {
+          clipboardRepository.copyToSystem(textToCopy)
+          _statusBanner.value = "Ctrl+C : Copié dans le presse-papiers"
+        }
+      }
+      'V' -> {
+        val clip = clipboardRepository.readLatest()
+        if (!clip.isNullOrEmpty()) {
+          onSandboxCharacter(clip)
+          _statusBanner.value = "Ctrl+V : Collé"
+        } else {
+          _statusBanner.value = "Presse-papiers vide"
+        }
+      }
+      'X' -> {
+        if (start != end) {
+          val cutText = current.text.substring(start, end)
+          clipboardRepository.copyToSystem(cutText)
+          pushUndoState(current)
+          _sandboxValue.value = TextFieldValue(current.text.removeRange(start, end), TextRange(start))
+          recomputeCorrection(_settings.value, _sandboxValue.value.text)
+          _statusBanner.value = "Ctrl+X : Coupé"
+        }
+      }
+      'Z' -> onSandboxUndo()
+      'Y' -> onSandboxRedo()
+    }
+    _ctrlActive.value = false
+  }
+
+  fun onSandboxUndo() {
+    val prev = sandboxUndo.removeLastOrNull() ?: return
+    sandboxRedo.addLast(_sandboxValue.value)
+    _sandboxValue.value = prev
+    syncUndoFlags()
+    recomputeCorrection(_settings.value, prev.text)
+  }
+
+  fun onSandboxRedo() {
+    val next = sandboxRedo.removeLastOrNull() ?: return
+    sandboxUndo.addLast(_sandboxValue.value)
+    _sandboxValue.value = next
+    syncUndoFlags()
+    recomputeCorrection(_settings.value, next.text)
+  }
+
+  fun applySandboxCorrection(corrected: String) {
+    pushUndoState(_sandboxValue.value)
+    _sandboxValue.value = TextFieldValue(corrected, TextRange(corrected.length))
+    recomputeCorrection(_settings.value, corrected)
+    _statusBanner.value = "Correction appliquée (termes techniques préservés)."
+  }
+
+  fun applySandboxSuggestion(word: String) {
+    val current = _sandboxValue.value
+    val cursor = current.selection.end.coerceIn(0, current.text.length)
+    val before = current.text.substring(0, cursor)
+    val wordPrefix = before.takeLastWhile { it.isLetterOrDigit() || it in "'-" }
+    val start = cursor - wordPrefix.length
+    pushUndoState(current)
+    val nextText = current.text.replaceRange(start, cursor, "$word ")
+    _sandboxValue.value = TextFieldValue(nextText, TextRange(start + word.length + 1))
+    _suggestions.value = emptyList()
+    recomputeCorrection(_settings.value, nextText)
+  }
+
+  fun loadSampleSentence(sample: String) {
+    pushUndoState(_sandboxValue.value)
+    _sandboxValue.value = TextFieldValue(sample, TextRange(sample.length))
+    recomputeCorrection(_settings.value, sample)
+  }
+
+  private fun pushUndoState(state: TextFieldValue) {
+    sandboxUndo.addLast(state)
+    while (sandboxUndo.size > 40) sandboxUndo.removeFirstOrNull()
+    sandboxRedo.clear()
+    syncUndoFlags()
+  }
+
+  private fun syncUndoFlags() {
+    _canUndo.value = sandboxUndo.isNotEmpty()
+    _canRedo.value = sandboxRedo.isNotEmpty()
+  }
+
+  private fun recomputeCorrection(settings: LexBoardSettings, text: String) {
+    val cursor = _sandboxValue.value.selection.end.coerceIn(0, text.length)
+    val prefix = text.substring(0, cursor).takeLastWhile { it.isLetterOrDigit() || it in "'-" }
+    _suggestions.value = correctionEngine.suggestWords(
+      prefix = prefix,
+      languageMode = settings.languageMode,
+      englishVariant = settings.englishVariant,
+      userDictionary = settings.userDictionary,
+    )
+    _correctionReport.value = if (text.isBlank()) {
+      null
+    } else {
+      correctionEngine.analyzeAndProcess(
+        text = text,
+        languageMode = settings.languageMode,
+        englishVariant = settings.englishVariant,
+        postMode = settings.postDictationMode,
+        protectTechnical = settings.protectTechnicalTerms,
+        userDictionary = settings.userDictionary,
+        protectedTerms = settings.protectedTerms,
+      )
+    }
+  }
+
+  // --- Voice recognition ---
+
+  fun startOrStopDictation(hasMicPermission: Boolean) {
+    if (_voiceState.value is VoiceUiState.Listening) {
+      voiceEngineManager.androidSpeechEngine.stopListening()
+      return
+    }
+    if (!hasMicPermission) {
+      _voiceState.value = VoiceUiState.Error(
+        message = "Permission microphone requise pour la dictée vocale.",
+        needsMicPermission = true,
+      )
+      return
+    }
+    val currentSettings = _settings.value
+    if (currentSettings.voiceOperationMode == VoiceOperationMode.ONLINE &&
+      (currentSettings.localOnlyPrivacy || !currentSettings.remoteAudioConsentGranted)
+    ) {
+      _showOnlineConsentDialog.value = true
+      return
+    }
+
+    val (activeEngine, _) = voiceEngineManager.resolveActiveEngine(currentSettings)
+    _voiceState.value = VoiceUiState.Listening(
+      engineName = activeEngine.name,
+      isLocal = activeEngine.isLocal,
+    )
+
+    voiceEngineManager.androidSpeechEngine.startListening(
+      languageMode = currentSettings.languageMode,
+      englishVariant = currentSettings.englishVariant,
+      preferOffline = currentSettings.localOnlyPrivacy || currentSettings.voiceOperationMode != VoiceOperationMode.ONLINE,
+      onPartial = { partial ->
+        _voiceState.value = VoiceUiState.Listening(
+          engineName = activeEngine.name,
+          isLocal = activeEngine.isLocal,
+          partialText = partial,
+        )
+      },
+      onRmsChanged = { rms ->
+        val cur = _voiceState.value
+        if (cur is VoiceUiState.Listening) {
+          _voiceState.value = cur.copy(rmsDb = rms)
+        }
+      },
+      onFinal = { raw ->
+        val report = correctionEngine.analyzeAndProcess(
+          text = raw,
+          languageMode = currentSettings.languageMode,
+          englishVariant = currentSettings.englishVariant,
+          postMode = currentSettings.postDictationMode,
+          protectTechnical = currentSettings.protectTechnicalTerms,
+          userDictionary = currentSettings.userDictionary,
+          protectedTerms = currentSettings.protectedTerms,
+        )
+        _voiceState.value = VoiceUiState.Result(
+          engineName = activeEngine.name,
+          rawText = raw,
+          processedText = report.processedText,
+          isLocal = activeEngine.isLocal,
+        )
+      },
+      onError = { message ->
+        _voiceState.value = VoiceUiState.Error(message = message)
+      },
+    )
+  }
+
+  fun insertDictatedText(text: String) {
+    onSandboxCharacter(if (_sandboxValue.value.text.endsWith(" ") || _sandboxValue.value.text.isEmpty()) text else " $text")
+    _voiceState.value = VoiceUiState.Idle
+    _activePanel.value = KeyboardPanel.NONE
+  }
+
+  fun dismissOnlineConsentDialog() {
+    _showOnlineConsentDialog.value = false
+  }
+
+  fun confirmOnlineConsent() {
+    _showOnlineConsentDialog.value = false
+    viewModelScope.launch {
+      preferences.update {
+        it.copy(
+          localOnlyPrivacy = false,
+          remoteAudioConsentGranted = true,
+        )
+      }
+    }
+    _statusBanner.value = "Consentement audio distant enregistré (désactivable à tout moment)."
+  }
+
+  // --- Settings & Dictionaries ---
+
+  fun setLanguageMode(mode: LanguageMode) {
+    viewModelScope.launch { preferences.update { it.copy(languageMode = mode) } }
+  }
+
+  fun cycleLanguageMode() {
+    setLanguageMode(_settings.value.languageMode.next())
+  }
+
+  fun setEnglishVariant(variant: EnglishVariant) {
+    viewModelScope.launch { preferences.update { it.copy(englishVariant = variant) } }
+  }
+
+  fun setVoiceOperationMode(mode: VoiceOperationMode) {
+    if (mode == VoiceOperationMode.ONLINE && (_settings.value.localOnlyPrivacy || !_settings.value.remoteAudioConsentGranted)) {
+      _showOnlineConsentDialog.value = true
+      return
+    }
+    viewModelScope.launch { preferences.update { it.copy(voiceOperationMode = mode) } }
+  }
+
+  fun selectVoiceEngine(engineId: String) {
+    viewModelScope.launch { preferences.update { it.copy(selectedVoiceEngineId = engineId) } }
+  }
+
+  fun setWhisperTier(tier: String) {
+    viewModelScope.launch { preferences.update { it.copy(whisperModelTier = tier) } }
+  }
+
+  fun setPostDictationMode(mode: PostDictationMode) {
+    viewModelScope.launch { preferences.update { it.copy(postDictationMode = mode) } }
+  }
+
+  fun setWritingProfile(profile: WritingProfile) {
+    viewModelScope.launch { preferences.update { it.copy(writingProfile = profile) } }
+  }
+
+  fun updateSetting(transform: (LexBoardSettings) -> LexBoardSettings) {
+    viewModelScope.launch { preferences.update(transform) }
+  }
+
+  fun addUserTerm(term: String) {
+    val clean = term.trim()
+    if (clean.isEmpty()) return
+    viewModelScope.launch {
+      preferences.update { it.copy(userDictionary = it.userDictionary + clean) }
+    }
+  }
+
+  fun removeUserTerm(term: String) {
+    viewModelScope.launch {
+      preferences.update { it.copy(userDictionary = it.userDictionary - term) }
+    }
+  }
+
+  fun addProtectedTerm(term: String) {
+    val clean = term.trim()
+    if (clean.isEmpty()) return
+    viewModelScope.launch {
+      preferences.update { it.copy(protectedTerms = it.protectedTerms + clean) }
+    }
+  }
+
+  fun removeProtectedTerm(term: String) {
+    viewModelScope.launch {
+      preferences.update { it.copy(protectedTerms = it.protectedTerms - term) }
+    }
+  }
+
+  fun analyzeCustomText(text: String): CorrectionReport =
+    correctionEngine.analyzeAndProcess(
+      text = text,
+      languageMode = _settings.value.languageMode,
+      englishVariant = _settings.value.englishVariant,
+      postMode = _settings.value.postDictationMode,
+      protectTechnical = _settings.value.protectTechnicalTerms,
+      userDictionary = _settings.value.userDictionary,
+      protectedTerms = _settings.value.protectedTerms,
+    )
+
+  fun purgeAllPrivacyData() {
+    clipboardRepository.clearAll()
+    sandboxUndo.clear()
+    sandboxRedo.clear()
+    syncUndoFlags()
+    viewModelScope.launch { preferences.resetAllPrivacyAndData() }
+    _statusBanner.value = "Données temporaires, presse-papiers et consentements réinitialisés."
+  }
+}

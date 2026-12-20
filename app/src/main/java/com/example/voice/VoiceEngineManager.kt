@@ -1,0 +1,152 @@
+package com.example.voice
+
+import android.content.Context
+import com.example.data.MemoryMonitor
+import com.example.model.LexBoardSettings
+import com.example.model.MemorySnapshot
+import com.example.model.VoiceEngineDescriptor
+import com.example.model.VoiceOperationMode
+
+/**
+ * Manages interchangeable local & remote speech engines with memory-aware selection
+ * tuned for Galaxy Tab S7+ (6 GB RAM) and strict privacy consent gates.
+ */
+class VoiceEngineManager(
+  context: Context,
+  private val memoryMonitor: MemoryMonitor = MemoryMonitor(context),
+) {
+  val androidSpeechEngine = AndroidSpeechRecognizerEngine(context.applicationContext)
+
+  fun availableEngines(settings: LexBoardSettings): List<VoiceEngineDescriptor> {
+    val memory = memoryMonitor.snapshot()
+    val whisperRam = when (settings.whisperModelTier) {
+      "Base" -> 520
+      "Small" -> 1150
+      else -> 280
+    }
+    val smallTooHeavy = settings.whisperModelTier == "Small" && memory.availableRamMb < 2600
+
+    return listOf(
+      androidSpeechEngine.descriptor,
+      VoiceEngineDescriptor(
+        id = "whisper_cpp",
+        name = "Whisper.cpp (${settings.whisperModelTier})",
+        subtitle = "Moteur local multilingue FR/EN quantifié",
+        isLocal = true,
+        isInstalled = false,
+        supportsOffline = true,
+        estimatedRamMb = whisperRam,
+        frenchQuality = if (settings.whisperModelTier == "Small") "Très bonne" else "Bonne",
+        englishQuality = "Très bonne",
+        bilingualQuality = "Excellente (code-switching)",
+        speedLabel = when (settings.whisperModelTier) {
+          "Tiny" -> "Rapide"
+          "Base" -> "Moyenne"
+          else -> "Lente"
+        },
+        batteryLabel = when (settings.whisperModelTier) {
+          "Tiny" -> "Modérée"
+          else -> "Élevée"
+        },
+        privacyLabel = "100 % local",
+        isFree = true,
+        statusNote = if (smallTooHeavy) {
+          "Modèle Small bloqué par garde mémoire (${memory.availableRamMb} Mo libres). Choisissez Tiny ou Base."
+        } else {
+          "Point d'extension prêt. Nécessite le module natif Whisper.cpp et le fichier modèle."
+        },
+        modelTier = settings.whisperModelTier,
+      ),
+      VoiceEngineDescriptor(
+        id = "vosk_local",
+        name = "Vosk Local",
+        subtitle = "Reconnaissance hors ligne légère et faible latence",
+        isLocal = true,
+        isInstalled = false,
+        supportsOffline = true,
+        estimatedRamMb = 180,
+        frenchQuality = "Correcte",
+        englishQuality = "Bonne",
+        bilingualQuality = "Limitée (1 langue par modèle)",
+        speedLabel = "Très rapide",
+        batteryLabel = "Faible",
+        privacyLabel = "100 % local",
+        isFree = true,
+        statusNote = "Point d'extension prêt. Nécessite le pack SDK Vosk et un modèle FR/EN.",
+      ),
+      VoiceEngineDescriptor(
+        id = "sherpa_onnx",
+        name = "sherpa-onnx",
+        subtitle = "Pipeline ONNX local évolutif (streaming)",
+        isLocal = true,
+        isInstalled = false,
+        supportsOffline = true,
+        estimatedRamMb = 310,
+        frenchQuality = "Bonne",
+        englishQuality = "Très bonne",
+        bilingualQuality = "Bonne",
+        speedLabel = "Rapide",
+        batteryLabel = "Modérée",
+        privacyLabel = "100 % local",
+        isFree = true,
+        statusNote = "Point d'extension prêt. Nécessite la bibliothèque ONNX Runtime et le modèle.",
+      ),
+      VoiceEngineDescriptor(
+        id = "remote_guarded",
+        name = "Service distant (désactivé par défaut)",
+        subtitle = "Traitement en ligne soumis à consentement explicite",
+        isLocal = false,
+        isInstalled = false,
+        supportsOffline = false,
+        estimatedRamMb = 25,
+        frenchQuality = "Élevée",
+        englishQuality = "Élevée",
+        bilingualQuality = "Élevée",
+        speedLabel = "Dépend du réseau",
+        batteryLabel = "Faible",
+        privacyLabel = "Audio transmis à un serveur",
+        isFree = true,
+        statusNote = if (settings.localOnlyPrivacy) {
+          "Bloqué par le mode « Local uniquement »."
+        } else if (!settings.remoteAudioConsentGranted) {
+          "Consentement explicite requis avant toute transmission audio."
+        } else {
+          "Aucun fournisseur distant payant configuré (gratuité prioritaire)."
+        },
+      ),
+    )
+  }
+
+  fun resolveActiveEngine(settings: LexBoardSettings): Pair<VoiceEngineDescriptor, MemorySnapshot> {
+    val memory = memoryMonitor.snapshot()
+    val engines = availableEngines(settings)
+    val preferred = engines.firstOrNull { it.id == settings.selectedVoiceEngineId } ?: engines.first()
+
+    val resolved = when (settings.voiceOperationMode) {
+      VoiceOperationMode.LOCAL -> if (preferred.isLocal && preferred.isInstalled) preferred else engines.first()
+      VoiceOperationMode.ONLINE -> {
+        if (!settings.localOnlyPrivacy && settings.remoteAudioConsentGranted) {
+          engines.firstOrNull { !it.isLocal } ?: engines.first()
+        } else {
+          engines.first()
+        }
+      }
+      VoiceOperationMode.HYBRID -> if (preferred.isLocal && preferred.isInstalled) preferred else engines.first()
+      VoiceOperationMode.AUTO -> {
+        val localReady = engines.filter { it.isLocal && it.isInstalled }
+        when {
+          memory.lowMemory -> localReady.minByOrNull { it.estimatedRamMb } ?: engines.first()
+          else -> localReady.firstOrNull() ?: engines.first()
+        }
+      }
+    }
+    return resolved to memory
+  }
+
+  fun canUseRemoteAudio(settings: LexBoardSettings): Boolean =
+    !settings.localOnlyPrivacy && settings.remoteAudioConsentGranted && memoryMonitor.isInternetAvailable()
+
+  fun releaseAll() {
+    androidSpeechEngine.release()
+  }
+}
