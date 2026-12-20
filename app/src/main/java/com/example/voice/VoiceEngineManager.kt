@@ -17,6 +17,14 @@ class VoiceEngineManager(
   val modelRepository: VoiceModelRepository = VoiceModelRepository(context.applicationContext),
 ) {
   val androidSpeechEngine = AndroidSpeechRecognizerEngine(context.applicationContext)
+  val whisperEngine = WhisperCppEngine(context.applicationContext)
+
+  fun bestWhisperModelPath(preferredFileName: String? = null): String? {
+    val models = modelRepository.installedForEngine("whisper_cpp")
+    if (models.isEmpty()) return null
+    val picked = preferredFileName?.let { target -> models.firstOrNull { it.fileName == target } }
+    return (picked ?: models.first()).absolutePath
+  }
 
   fun availableEngines(settings: LexBoardSettings): List<VoiceEngineDescriptor> {
     val memory = memoryMonitor.snapshot()
@@ -29,15 +37,17 @@ class VoiceEngineManager(
     val whisperModels = modelRepository.installedForEngine("whisper_cpp")
     val voskModels = modelRepository.installedForEngine("vosk_local")
     val sherpaModels = modelRepository.installedForEngine("sherpa_onnx")
+    val whisperNativeReady = whisperEngine.isNativeRuntimeAvailable()
+    val whisperReady = whisperNativeReady && whisperModels.isNotEmpty() && !smallTooHeavy
 
     return listOf(
       androidSpeechEngine.descriptor,
       VoiceEngineDescriptor(
         id = "whisper_cpp",
         name = "Whisper.cpp (${settings.whisperModelTier})",
-        subtitle = "Moteur local multilingue FR/EN quantifié",
+        subtitle = "Moteur local multilingue FR/EN quantifié (whisper.cpp natif)",
         isLocal = true,
-        isInstalled = false,
+        isInstalled = whisperReady,
         supportsOffline = true,
         estimatedRamMb = whisperRam,
         frenchQuality = if (settings.whisperModelTier == "Small") "Très bonne" else "Bonne",
@@ -55,14 +65,16 @@ class VoiceEngineManager(
         privacyLabel = "100 % local",
         isFree = true,
         statusNote = when {
-          whisperModels.isNotEmpty() -> {
-            val latest = whisperModels.first()
-            "Modèle prêt sur l'appareil : ${latest.fileName} (${"%.1f".format(latest.sizeMb)} Mo · SHA-256 ${latest.sha256Short}…). Pont natif JNI Whisper.cpp requis pour exécuter la transcription."
-          }
+          !whisperNativeReady ->
+            "Binaire whisper.cpp arm64-v8a non compatible avec ce processeur — Android SpeechRecognizer reste disponible."
           smallTooHeavy ->
             "Modèle Small bloqué par garde mémoire (${memory.availableRamMb} Mo libres). Choisissez Tiny ou Base."
+          whisperModels.isNotEmpty() -> {
+            val latest = whisperModels.first()
+            "Prêt en local : ${latest.fileName} (${"%.1f".format(latest.sizeMb)} Mo · SHA-256 ${latest.sha256Short}…) — moteur whisper.cpp arm64-v8a intégré."
+          }
           else ->
-            "Aucun modèle installé. Importez un fichier .bin ou téléchargez un modèle ci-dessous."
+            "Moteur whisper.cpp intégré — téléchargez ou importez un fichier .bin ci-dessous."
         },
         modelTier = settings.whisperModelTier,
       ),
@@ -83,7 +95,7 @@ class VoiceEngineManager(
         isFree = true,
         statusNote = if (voskModels.isNotEmpty()) {
           val latest = voskModels.first()
-          "Modèle prêt sur l'appareil : ${latest.fileName} (${"%.1f".format(latest.sizeMb)} Mo · SHA-256 ${latest.sha256Short}…). SDK natif Vosk requis pour exécuter la transcription."
+          "Modèle présent : ${latest.fileName} (${"%.1f".format(latest.sizeMb)} Mo). SDK natif Vosk non encore intégré."
         } else {
           "Aucun modèle installé. Importez une archive .zip Vosk ou téléchargez-la ci-dessous."
         },
@@ -105,7 +117,7 @@ class VoiceEngineManager(
         isFree = true,
         statusNote = if (sherpaModels.isNotEmpty()) {
           val latest = sherpaModels.first()
-          "Modèle prêt sur l'appareil : ${latest.fileName} (${"%.1f".format(latest.sizeMb)} Mo · SHA-256 ${latest.sha256Short}…). Bibliothèque ONNX Runtime requise pour exécuter la transcription."
+          "Modèle présent : ${latest.fileName} (${"%.1f".format(latest.sizeMb)} Mo). Bibliothèque ONNX Runtime non encore intégrée."
         } else {
           "Aucun modèle installé. Importez un fichier .onnx/.tar.bz2 ou téléchargez le bundle ci-dessous."
         },
@@ -155,6 +167,7 @@ class VoiceEngineManager(
         val localReady = engines.filter { it.isLocal && it.isInstalled }
         when {
           memory.lowMemory -> localReady.minByOrNull { it.estimatedRamMb } ?: engines.first()
+          preferred.isLocal && preferred.isInstalled -> preferred
           else -> localReady.firstOrNull() ?: engines.first()
         }
       }
@@ -167,5 +180,6 @@ class VoiceEngineManager(
 
   fun releaseAll() {
     androidSpeechEngine.release()
+    whisperEngine.release()
   }
 }

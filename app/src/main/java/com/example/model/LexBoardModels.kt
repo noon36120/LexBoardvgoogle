@@ -270,6 +270,7 @@ sealed interface VoiceUiState {
     val processedText: String,
     val isLocal: Boolean,
     val suggestRemoteFallback: Boolean = false,
+    val processingTimeMs: Long? = null,
   ) : VoiceUiState
   data class Error(
     val message: String,

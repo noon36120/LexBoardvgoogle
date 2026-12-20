@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.lexboard.kqzmtp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 6
-    versionName = "0.1.5"
+    versionCode = 7
+    versionName = "0.1.6"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -67,6 +67,11 @@ android {
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+  packaging {
+    jniLibs {
+      pickFirsts += listOf("lib/arm64-v8a/libc++_shared.so")
+    }
   }
 }
 
@@ -121,6 +126,7 @@ dependencies {
   // implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.whisper.android)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

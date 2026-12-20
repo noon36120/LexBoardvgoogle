@@ -102,6 +102,9 @@ class LexBoardImeService :
     preferences = LexBoardPreferences(this)
     clipboardRepository = ClipboardRepository(this)
     voiceEngineManager = VoiceEngineManager(this)
+    KeyboardBubbleController.onRestoreRequested = {
+      runCatching { requestShowSelf(InputMethodManager.SHOW_IMPLICIT) }
+    }
 
     serviceScope.launch {
       preferences.settingsFlow.collect { loaded ->
@@ -109,6 +112,13 @@ class LexBoardImeService :
         clipboardRepository.configure(loaded.clipboardHistoryEnabled, loaded.clipboardRetentionCount)
       }
     }
+  }
+
+  override fun onEvaluateInputViewShown(): Boolean {
+    if (KeyboardBubbleController.isMinimized.value) {
+      return false
+    }
+    return super.onEvaluateInputViewShown()
   }
 
   override fun onCreateInputView(): View {
@@ -187,6 +197,7 @@ class LexBoardImeService :
             voiceState = VoiceUiState.Idle
             activePanel = KeyboardPanel.NONE
           },
+          onMinimizeToBubble = ::minimizeKeyboardToBubble,
         )
       }
     }
@@ -205,11 +216,13 @@ class LexBoardImeService :
     super.onFinishInputView(finishingInput)
     if (::voiceEngineManager.isInitialized) {
       voiceEngineManager.androidSpeechEngine.cancel()
+      voiceEngineManager.whisperEngine.cancel()
     }
     voiceState = VoiceUiState.Idle
   }
 
   override fun onDestroy() {
+    KeyboardBubbleController.onRestoreRequested = null
     if (::voiceEngineManager.isInitialized) {
       voiceEngineManager.releaseAll()
     }
@@ -412,6 +425,7 @@ class LexBoardImeService :
       refreshLinguisticContext(settings)
     } else if (activePanel != KeyboardPanel.DICTATION && voiceState is VoiceUiState.Listening) {
       voiceEngineManager.androidSpeechEngine.cancel()
+      voiceEngineManager.whisperEngine.cancel()
       voiceState = VoiceUiState.Idle
     }
   }
@@ -464,9 +478,14 @@ class LexBoardImeService :
 
   private fun toggleDictation(settings: LexBoardSettings) {
     if (voiceState is VoiceUiState.Listening) {
-      voiceEngineManager.androidSpeechEngine.stopListening()
+      if (voiceEngineManager.whisperEngine.isActive()) {
+        voiceEngineManager.whisperEngine.stopRecording()
+      } else {
+        voiceEngineManager.androidSpeechEngine.stopListening()
+      }
       return
     }
+    if (voiceState is VoiceUiState.Processing) return
     val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
       PackageManager.PERMISSION_GRANTED
     if (!hasMic) {
@@ -479,6 +498,65 @@ class LexBoardImeService :
     val preferred = voiceEngineManager.availableEngines(settings)
       .firstOrNull { it.id == settings.selectedVoiceEngineId }
     val (activeEngine, _) = voiceEngineManager.resolveActiveEngine(settings)
+
+    if (activeEngine.id == "whisper_cpp") {
+      val modelPath = voiceEngineManager.bestWhisperModelPath()
+      if (modelPath != null) {
+        val fileName = java.io.File(modelPath).name
+        val label = "${activeEngine.name} · $fileName"
+        voiceState = VoiceUiState.Listening(
+          engineName = label,
+          isLocal = true,
+          partialText = "Enregistrement Whisper en cours… appuyez sur Arrêter pour transcrire.",
+        )
+        voiceEngineManager.whisperEngine.startRecordingAndTranscribe(
+          modelPath = modelPath,
+          languageMode = settings.languageMode,
+          englishVariant = settings.englishVariant,
+          onPartial = { status ->
+            val current = voiceState
+            if (current is VoiceUiState.Listening) {
+              voiceState = current.copy(partialText = status)
+            }
+          },
+          onRmsChanged = { rms ->
+            val current = voiceState
+            if (current is VoiceUiState.Listening) {
+              voiceState = current.copy(rmsDb = rms)
+            }
+          },
+          onProcessing = {
+            voiceState = VoiceUiState.Processing(
+              engineName = label,
+              rawText = "Transcription locale en cours avec $fileName…",
+            )
+          },
+          onFinal = { raw, durationMs ->
+            val report = correctionEngine.analyzeAndProcess(
+              text = raw,
+              languageMode = settings.languageMode,
+              englishVariant = settings.englishVariant,
+              postMode = settings.postDictationMode,
+              protectTechnical = settings.protectTechnicalTerms,
+              userDictionary = settings.userDictionary,
+              protectedTerms = settings.protectedTerms,
+            )
+            voiceState = VoiceUiState.Result(
+              engineName = label,
+              rawText = raw,
+              processedText = report.processedText,
+              isLocal = true,
+              processingTimeMs = durationMs,
+            )
+          },
+          onError = { message ->
+            voiceState = VoiceUiState.Error(message = message)
+          },
+        )
+        return
+      }
+    }
+
     val displayEngineName = if (preferred != null && preferred.id != activeEngine.id && !preferred.isInstalled) {
       "${activeEngine.name} (secours : ${preferred.name})"
     } else {
@@ -524,6 +602,15 @@ class LexBoardImeService :
         voiceState = VoiceUiState.Error(message = message)
       },
     )
+  }
+
+  private fun minimizeKeyboardToBubble() {
+    val started = KeyboardBubbleController.minimize(this) {
+      runCatching { requestHideSelf(0) }
+    }
+    if (!started) {
+      KeyboardBubbleController.openOverlayPermissionSettings(this)
+    }
   }
 
   private fun showImePicker() {

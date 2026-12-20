@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -296,10 +297,14 @@ fun VoiceAndCompareScreen(
           if (selectedEngine != null) {
             val fileSuffix = effectiveModelFile?.let { " · $it" }.orEmpty()
             val runtimeMessage = when {
+              selectedEngine.isInstalled && selectedEngine.id == "whisper_cpp" ->
+                "Prêt en local (100 % hors ligne) : ${selectedEngine.name}$fileSuffix — appuyez sur Dicter, parlez, puis Arrêter pour transcrire."
               selectedEngine.isInstalled ->
                 "Prêt pour le test réel : ${selectedEngine.name}."
               selectedEngine.id == "remote_guarded" ->
                 "Service distant non configuré / bloqué : le test en direct utilisera Android SpeechRecognizer."
+              selectedEngine.id == "whisper_cpp" && installedForSelected.isEmpty() ->
+                "Moteur whisper.cpp intégré — téléchargez ou importez un fichier .bin ci-dessous pour activer la transcription locale."
               else ->
                 "Sélection : ${selectedEngine.name}$fileSuffix — module natif non intégré, le test en direct basculera sur Android SpeechRecognizer."
             }
@@ -316,13 +321,29 @@ fun VoiceAndCompareScreen(
               style = MaterialTheme.typography.bodyLarge,
               color = LexBluePrimary,
             )
+            is VoiceUiState.Processing -> Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              CircularProgressIndicator(
+                color = LexBluePrimary,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.size(20.dp),
+              )
+              Text(
+                text = voiceState.rawText.ifBlank { "Transcription locale en cours…" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = LexBluePrimary,
+              )
+            }
             is VoiceUiState.Result -> {
               Surface(shape = RoundedCornerShape(10.dp), color = LexSurfaceVariant, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  val timing = voiceState.processingTimeMs?.let { " · $it ms" }.orEmpty()
                   Text(
-                    text = "Transcrit avec : ${voiceState.engineName}",
+                    text = "Transcrit avec : ${voiceState.engineName}$timing",
                     style = MaterialTheme.typography.labelSmall,
-                    color = LexBluePrimary,
+                    color = if (voiceState.isLocal) LexEmerald else LexBluePrimary,
                   )
                   Text("Brut : ${voiceState.rawText}", style = MaterialTheme.typography.bodyMedium, color = LexTextSecondary)
                   Text("Traité : ${voiceState.processedText}", style = MaterialTheme.typography.bodyLarge, color = LexTextPrimary)

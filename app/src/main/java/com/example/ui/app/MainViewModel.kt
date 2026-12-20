@@ -284,6 +284,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       recomputeCorrection(_settings.value, _sandboxValue.value.text)
     } else if (next != KeyboardPanel.DICTATION && _voiceState.value is VoiceUiState.Listening) {
       voiceEngineManager.androidSpeechEngine.cancel()
+      voiceEngineManager.whisperEngine.cancel()
       _voiceState.value = VoiceUiState.Idle
     }
   }
@@ -411,7 +412,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun startOrStopDictation(hasMicPermission: Boolean) {
     if (_voiceState.value is VoiceUiState.Listening) {
-      voiceEngineManager.androidSpeechEngine.stopListening()
+      if (voiceEngineManager.whisperEngine.isActive()) {
+        voiceEngineManager.whisperEngine.stopRecording()
+      } else {
+        voiceEngineManager.androidSpeechEngine.stopListening()
+      }
+      return
+    }
+    if (_voiceState.value is VoiceUiState.Processing) {
       return
     }
     if (!hasMicPermission) {
@@ -432,6 +440,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val preferred = voiceEngineManager.availableEngines(currentSettings)
       .firstOrNull { it.id == currentSettings.selectedVoiceEngineId }
     val (activeEngine, _) = voiceEngineManager.resolveActiveEngine(currentSettings)
+
+    // Real local Whisper.cpp path when runtime + model file are ready
+    if (activeEngine.id == "whisper_cpp") {
+      val modelPath = voiceEngineManager.bestWhisperModelPath(_selectedModelFileName.value)
+      if (modelPath != null) {
+        val fileName = java.io.File(modelPath).name
+        val label = "${activeEngine.name} · $fileName"
+        _voiceState.value = VoiceUiState.Listening(
+          engineName = label,
+          isLocal = true,
+          partialText = "Enregistrement Whisper en cours… appuyez sur Arrêter pour transcrire.",
+        )
+        voiceEngineManager.whisperEngine.startRecordingAndTranscribe(
+          modelPath = modelPath,
+          languageMode = currentSettings.languageMode,
+          englishVariant = currentSettings.englishVariant,
+          onPartial = { status ->
+            val cur = _voiceState.value
+            if (cur is VoiceUiState.Listening) {
+              _voiceState.value = cur.copy(partialText = status)
+            }
+          },
+          onRmsChanged = { rms ->
+            val cur = _voiceState.value
+            if (cur is VoiceUiState.Listening) {
+              _voiceState.value = cur.copy(rmsDb = rms)
+            }
+          },
+          onProcessing = {
+            _voiceState.value = VoiceUiState.Processing(
+              engineName = label,
+              rawText = "Transcription locale en cours avec $fileName…",
+            )
+          },
+          onFinal = { raw, durationMs ->
+            val report = correctionEngine.analyzeAndProcess(
+              text = raw,
+              languageMode = currentSettings.languageMode,
+              englishVariant = currentSettings.englishVariant,
+              postMode = currentSettings.postDictationMode,
+              protectTechnical = currentSettings.protectTechnicalTerms,
+              userDictionary = currentSettings.userDictionary,
+              protectedTerms = currentSettings.protectedTerms,
+            )
+            _voiceState.value = VoiceUiState.Result(
+              engineName = label,
+              rawText = raw,
+              processedText = report.processedText,
+              isLocal = true,
+              processingTimeMs = durationMs,
+            )
+          },
+          onError = { message ->
+            _voiceState.value = VoiceUiState.Error(message = message)
+          },
+        )
+        return
+      }
+    }
+
     val displayEngineName = if (preferred != null && preferred.id != activeEngine.id && !preferred.isInstalled) {
       "${activeEngine.name} (secours : ${preferred.name})"
     } else {

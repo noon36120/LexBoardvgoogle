@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Dialpad
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.KeyboardHide
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Settings
@@ -187,6 +188,7 @@ fun LexBoardKeyboard(
   onSuggestionTap: (String) -> Unit,
   onDictationStartStop: () -> Unit,
   onInsertDictatedText: (String) -> Unit,
+  onMinimizeToBubble: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val view = LocalView.current
@@ -231,6 +233,7 @@ fun LexBoardKeyboard(
         onWriting = { haptic(); onToolbarAction(KeyboardPanel.WRITING) },
         onSettings = { haptic(); onOpenSettings() },
         onDictation = { haptic(); onToolbarAction(KeyboardPanel.DICTATION) },
+        onMinimizeToBubble = onMinimizeToBubble?.let { cb -> { haptic(); cb() } },
         onMoreMenu = { haptic(); onToolbarAction(KeyboardPanel.MORE_MENU) },
       )
 
@@ -849,6 +852,7 @@ private fun LexBoardToolbar(
   onWriting: () -> Unit,
   onSettings: () -> Unit,
   onDictation: () -> Unit,
+  onMinimizeToBubble: (() -> Unit)?,
   onMoreMenu: () -> Unit,
 ) {
   Row(
@@ -919,7 +923,17 @@ private fun LexBoardToolbar(
       tag = "toolbar_dictation",
       onClick = onDictation,
     )
-    // 8. Menu supplémentaire
+    // 8. Réduire le clavier en bulle flottante
+    if (onMinimizeToBubble != null) {
+      ToolbarIconButton(
+        icon = Icons.Outlined.KeyboardHide,
+        contentDescription = "Réduire le clavier en bulle",
+        active = false,
+        tag = "toolbar_minimize_bubble",
+        onClick = onMinimizeToBubble,
+      )
+    }
+    // 9. Menu supplémentaire
     ToolbarIconButton(
       icon = Icons.Filled.MoreHoriz,
       contentDescription = "Menu supplémentaire",

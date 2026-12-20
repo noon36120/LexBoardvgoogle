@@ -480,7 +480,7 @@ fun VoiceModelsSection(
       }
 
       Text(
-        text = "Note : les fichiers modèles sont stockés en privé dans l'application (aucune permission de stockage large). La transcription native Whisper.cpp / Vosk / sherpa-onnx nécessitera l'ajout des bibliothèques JNI/NDK dans une prochaine livraison ; Android SpeechRecognizer reste prêt immédiatement.",
+        text = "Note : les fichiers modèles sont stockés en privé dans l'application (aucune permission de stockage large). Le moteur Whisper.cpp (arm64-v8a) est intégré nativement et prêt dès qu'un fichier .bin est présent ; Vosk et sherpa-onnx nécessiteront leurs modules natifs dans une prochaine livraison.",
         style = MaterialTheme.typography.bodyMedium,
         color = LexTextSecondary,
         fontSize = 11.sp,

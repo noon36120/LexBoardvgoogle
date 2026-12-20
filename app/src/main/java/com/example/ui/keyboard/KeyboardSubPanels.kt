@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -719,6 +720,18 @@ fun DictationPanel(
             Spacer(Modifier.width(6.dp))
             Text("Arrêter")
           }
+        }
+        is VoiceUiState.Processing -> {
+          CircularProgressIndicator(
+            color = SamsungKeyboardColors.ShiftBlue,
+            strokeWidth = 2.5.dp,
+            modifier = Modifier.size(28.dp),
+          )
+          Text(
+            text = voiceState.rawText.ifBlank { "Transcription locale en cours…" },
+            color = SamsungKeyboardColors.ShiftBlue,
+            fontSize = 12.sp,
+          )
         }
         is VoiceUiState.Result -> {
           Text(

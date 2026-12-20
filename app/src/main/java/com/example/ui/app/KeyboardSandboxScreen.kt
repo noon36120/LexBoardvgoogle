@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.SettingsInputComponent
 import androidx.compose.material.icons.filled.Shield
@@ -87,6 +88,8 @@ fun KeyboardSandboxScreen(
   canRedo: Boolean,
   onOpenImeSettings: () -> Unit,
   onOpenImePicker: () -> Unit,
+  isKeyboardMinimized: Boolean,
+  onToggleMinimizeBubble: () -> Unit,
   onSandboxValueChange: (TextFieldValue) -> Unit,
   onLoadSample: (String) -> Unit,
   onCharacter: (String) -> Unit,
@@ -146,7 +149,7 @@ fun KeyboardSandboxScreen(
               color = LexBlueContainer,
             ) {
               Text(
-                text = "0.1.5",
+                text = "0.1.6",
                 style = MaterialTheme.typography.labelSmall,
                 color = LexBluePrimary,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -241,6 +244,55 @@ fun KeyboardSandboxScreen(
               Spacer(Modifier.width(4.dp))
               Text("Choisir", fontSize = 12.sp, color = LexBluePrimary)
             }
+          }
+        }
+      }
+
+      // Floating Bubble Minimize Toggle Card
+      Surface(
+        modifier = Modifier.fillMaxWidth().testTag("minimize_bubble_card"),
+        shape = RoundedCornerShape(12.dp),
+        color = if (isKeyboardMinimized) LexBlueContainer.copy(alpha = 0.6f) else LexSurface,
+        border = BorderStroke(1.dp, if (isKeyboardMinimized) LexBluePrimary else LexOutline),
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(
+            imageVector = if (isKeyboardMinimized) Icons.Filled.Keyboard else Icons.Filled.KeyboardHide,
+            contentDescription = null,
+            tint = if (isKeyboardMinimized) LexBluePrimary else LexTextSecondary,
+            modifier = Modifier.size(20.dp),
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = if (isKeyboardMinimized) "Clavier réduit en bulle flottante" else "Mode bulle flottante",
+              style = MaterialTheme.typography.labelMedium,
+              color = LexTextPrimary,
+            )
+            Text(
+              text = if (isKeyboardMinimized) {
+                "Ne s'ouvre plus automatiquement. Touchez le rond flottant ou « Réactiver »."
+              } else {
+                "Réduit LexBoard en un rond surimprimé pour éviter qu'il ne s'affiche à chaque champ."
+              },
+              style = MaterialTheme.typography.bodyMedium,
+              color = LexTextSecondary,
+              fontSize = 11.sp,
+            )
+          }
+          Button(
+            onClick = onToggleMinimizeBubble,
+            colors = ButtonDefaults.buttonColors(
+              containerColor = if (isKeyboardMinimized) LexEmerald else LexBlueStrong,
+            ),
+            modifier = Modifier.testTag("toggle_minimize_bubble_button"),
+          ) {
+            Text(if (isKeyboardMinimized) "Réactiver" else "Réduire", fontSize = 12.sp)
           }
         }
       }
@@ -412,6 +464,7 @@ fun KeyboardSandboxScreen(
       onSuggestionTap = onSuggestionTap,
       onDictationStartStop = onDictationStartStop,
       onInsertDictatedText = onInsertDictatedText,
+      onMinimizeToBubble = onToggleMinimizeBubble,
       modifier = Modifier.testTag("embedded_lexboard_keyboard"),
     )
   }

@@ -57,6 +57,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ime.KeyboardBubbleController
 import com.example.ui.theme.LexBackground
 import com.example.ui.theme.LexSurface
 
@@ -88,8 +89,10 @@ fun LexBoardCompanionApp(
   val canRedo by viewModel.canRedo.collectAsStateWithLifecycle()
   val statusBanner by viewModel.statusBanner.collectAsStateWithLifecycle()
   val showOnlineConsent by viewModel.showOnlineConsentDialog.collectAsStateWithLifecycle()
+  val isKeyboardMinimized by KeyboardBubbleController.isMinimized.collectAsStateWithLifecycle()
 
   var pendingModelImportEngineId by remember { mutableStateOf<String?>(null) }
+  var showOverlayPermissionDialog by remember { mutableStateOf(false) }
 
   val modelFilePickerLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.OpenDocument(),
@@ -171,6 +174,45 @@ fun LexBoardCompanionApp(
     )
   }
 
+  if (showOverlayPermissionDialog) {
+    AlertDialog(
+      onDismissRequest = { showOverlayPermissionDialog = false },
+      title = { Text("Autoriser le rond surimprimé ?") },
+      text = {
+        Text(
+          "Pour afficher la bulle flottante permettant de réactiver LexBoard par-dessus les autres applications, autorisez « Superposition / Afficher par-dessus » pour LexBoard."
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showOverlayPermissionDialog = false
+            KeyboardBubbleController.openOverlayPermissionSettings(context)
+          }
+        ) {
+          Text("Ouvrir le réglage")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showOverlayPermissionDialog = false }) {
+          Text("Annuler")
+        }
+      },
+    )
+  }
+
+  fun toggleMinimizeBubble() {
+    if (isKeyboardMinimized) {
+      KeyboardBubbleController.restore(context)
+      viewModel.showToastMessage("LexBoard réactivé.")
+    } else if (KeyboardBubbleController.canDrawOverlays(context)) {
+      KeyboardBubbleController.minimize(context)
+      viewModel.showToastMessage("Clavier réduit en bulle flottante.")
+    } else {
+      showOverlayPermissionDialog = true
+    }
+  }
+
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val useRail = maxWidth >= 760.dp
 
@@ -245,6 +287,8 @@ fun LexBoardCompanionApp(
                   viewModel.showToastMessage("Impossible d'ouvrir le sélecteur de clavier.")
                 }
               },
+              isKeyboardMinimized = isKeyboardMinimized,
+              onToggleMinimizeBubble = ::toggleMinimizeBubble,
               onSandboxValueChange = viewModel::updateSandboxDirect,
               onLoadSample = viewModel::loadSampleSentence,
               onCharacter = viewModel::onSandboxCharacter,
