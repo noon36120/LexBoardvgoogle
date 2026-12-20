@@ -80,6 +80,8 @@ fun VoiceModelsSection(
   installedModels: List<InstalledVoiceModel>,
   operationState: ModelDownloadState,
   memorySnapshot: MemorySnapshot,
+  selectedWhisperTier: String,
+  onSelectWhisperTier: (String) -> Unit,
   onDownloadPreset: (VoiceModelPreset) -> Unit,
   onCancelDownload: () -> Unit,
   onImportForEngine: (String) -> Unit,
@@ -87,8 +89,18 @@ fun VoiceModelsSection(
   modifier: Modifier = Modifier,
 ) {
   var selectedEngineId by remember { mutableStateOf("whisper_cpp") }
+  var showAllWhisperTiers by remember { mutableStateOf(false) }
   val activeTab = engineTabs.firstOrNull { it.id == selectedEngineId } ?: engineTabs.first()
-  val presets = remember(catalog, selectedEngineId) { catalog.filter { it.engineId == selectedEngineId } }
+  val presets = remember(catalog, selectedEngineId, selectedWhisperTier, showAllWhisperTiers) {
+    val forEngine = catalog.filter { it.engineId == selectedEngineId }
+    if (selectedEngineId == "whisper_cpp" && !showAllWhisperTiers) {
+      val needle = selectedWhisperTier.lowercase()
+      forEngine.filter { it.id.contains(needle) || it.displayName.lowercase().contains(needle) }
+        .ifEmpty { forEngine }
+    } else {
+      forEngine
+    }
+  }
   val installedForTab = remember(installedModels, selectedEngineId) {
     installedModels.filter { it.engineId == selectedEngineId }
   }
@@ -165,6 +177,110 @@ fun VoiceModelsSection(
                 maxLines = 1,
               )
             }
+          }
+        }
+      }
+
+      // Live RAM Guard & Model Tier Selector integrated right into the manager
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = LexSurfaceVariant,
+        border = BorderStroke(1.dp, LexOutline),
+      ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Icon(Icons.Filled.Memory, contentDescription = null, tint = LexEmerald, modifier = Modifier.size(16.dp))
+            Text(
+              text = "RAM libre : ${memorySnapshot.availableRamMb} / ${memorySnapshot.totalRamMb} Mo — Recommandé : ${memorySnapshot.recommendedWhisperTier}",
+              style = MaterialTheme.typography.labelSmall,
+              color = LexEmerald,
+              modifier = Modifier.weight(1f),
+            )
+          }
+
+          if (selectedEngineId == "whisper_cpp") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+              listOf("Tiny" to "~220–280 Mo", "Base" to "~390–520 Mo", "Small" to "~950 Mo").forEach { (tier, ramLabel) ->
+                val isSelected = !showAllWhisperTiers && selectedWhisperTier == tier
+                val isRecommended = memorySnapshot.recommendedWhisperTier == tier
+                val ramAlert = tier == "Small" && memorySnapshot.availableRamMb < 2600
+                Surface(
+                  modifier = Modifier
+                    .weight(1f)
+                    .clickable {
+                      showAllWhisperTiers = false
+                      onSelectWhisperTier(tier)
+                    }
+                    .testTag("manager_whisper_tier_${tier.lowercase()}"),
+                  shape = RoundedCornerShape(8.dp),
+                  color = when {
+                    isSelected && ramAlert -> LexAmber.copy(alpha = 0.16f)
+                    isSelected -> LexBlueContainer
+                    else -> LexSurface
+                  },
+                  border = BorderStroke(
+                    1.dp,
+                    when {
+                      isSelected && ramAlert -> LexAmber
+                      isSelected -> LexBluePrimary
+                      isRecommended -> LexEmerald.copy(alpha = 0.6f)
+                      else -> LexOutline
+                    },
+                  ),
+                ) {
+                  Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                      Text(
+                        text = tier,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isSelected) LexBluePrimary else LexTextPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                      )
+                      if (isRecommended) {
+                        Text("★", color = LexEmerald, fontSize = 11.sp)
+                      }
+                    }
+                    Text(
+                      text = if (ramAlert) "Lourd (alerte)" else ramLabel,
+                      style = MaterialTheme.typography.labelSmall,
+                      color = if (ramAlert) LexAmber else LexTextSecondary,
+                      fontSize = 10.sp,
+                      maxLines = 1,
+                    )
+                  }
+                }
+              }
+              Surface(
+                modifier = Modifier
+                  .clickable { showAllWhisperTiers = !showAllWhisperTiers }
+                  .testTag("manager_whisper_tier_all"),
+                shape = RoundedCornerShape(8.dp),
+                color = if (showAllWhisperTiers) LexBlueContainer else LexSurface,
+                border = BorderStroke(1.dp, if (showAllWhisperTiers) LexBluePrimary else LexOutline),
+              ) {
+                Text(
+                  text = "Tous",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = if (showAllWhisperTiers) LexBluePrimary else LexTextSecondary,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+                )
+              }
+            }
+            Text(
+              text = if (showAllWhisperTiers) {
+                "Affichage de tous les modèles Whisper.cpp disponibles ci-dessous."
+              } else {
+                "Filtre actif : modèles Whisper $selectedWhisperTier (★ recommandé pour votre RAM libre)."
+              },
+              style = MaterialTheme.typography.bodyMedium,
+              color = LexTextSecondary,
+              fontSize = 11.sp,
+            )
           }
         }
       }

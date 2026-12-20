@@ -237,66 +237,14 @@ fun VoiceAndCompareScreen(
         }
       }
 
-      // Whisper.cpp Model Tier Selector with RAM Guard (6 GB Galaxy Tab S7+)
-      Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = LexSurface,
-        border = BorderStroke(1.dp, LexOutline),
-      ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Filled.Memory, contentDescription = null, tint = LexEmerald, modifier = Modifier.size(18.dp))
-            Text("Modèle Whisper.cpp (garde mémoire)", style = MaterialTheme.typography.titleMedium, color = LexTextPrimary)
-          }
-          Text(
-            text = "RAM libre actuelle : ${memorySnapshot.availableRamMb} Mo / ${memorySnapshot.totalRamMb} Mo — Recommandé : ${memorySnapshot.recommendedWhisperTier}",
-            style = MaterialTheme.typography.labelSmall,
-            color = LexEmerald,
-          )
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            listOf("Tiny" to "~280 Mo", "Base" to "~520 Mo", "Small" to "~1150 Mo").forEach { (tier, ramLabel) ->
-              val selected = settings.whisperModelTier == tier
-              val blocked = tier == "Small" && memorySnapshot.availableRamMb < 2600
-              Surface(
-                modifier = Modifier
-                  .weight(1f)
-                  .clickable { onSelectWhisperTier(tier) },
-                shape = RoundedCornerShape(10.dp),
-                color = when {
-                  selected && blocked -> LexAmberContainer
-                  selected -> LexBlueContainer
-                  else -> LexSurfaceVariant
-                },
-                border = BorderStroke(
-                  1.dp,
-                  when {
-                    selected && blocked -> LexAmber
-                    selected -> LexBluePrimary
-                    else -> LexOutline
-                  },
-                ),
-              ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                  Text(tier, style = MaterialTheme.typography.titleMedium, color = LexTextPrimary)
-                  Text(
-                    text = if (blocked) "$ramLabel (alerte RAM)" else ramLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (blocked) LexAmber else LexTextSecondary,
-                  )
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // Whisper.cpp / Vosk / sherpa-onnx Model Import & Download Manager
+      // Whisper.cpp / Vosk / sherpa-onnx Model Import & Download Manager (with integrated RAM guard)
       VoiceModelsSection(
         catalog = modelCatalog,
         installedModels = installedModels,
         operationState = modelOperationState,
         memorySnapshot = memorySnapshot,
+        selectedWhisperTier = settings.whisperModelTier,
+        onSelectWhisperTier = onSelectWhisperTier,
         onDownloadPreset = onDownloadPreset,
         onCancelDownload = onCancelDownload,
         onImportForEngine = onImportForEngine,
