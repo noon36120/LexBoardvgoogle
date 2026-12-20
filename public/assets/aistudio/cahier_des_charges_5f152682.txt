@@ -1,0 +1,951 @@
+﻿LEXBOARD
+
+Cahier des charges général – Clavier Android bilingue intelligent
+
+Nom du projet : LexBoard
+Slogan : Your keyboard. Your languages. Your words.
+Plateforme cible : Android
+Appareil de référence : Samsung Galaxy Tab S7+ – SM-T970 – 6 Go de RAM
+Version de référence pour la prochaine livraison : 0.1.2
+versionCode prévu : 3
+Type d'application : Clavier Android indépendant (IME)
+Orientation du projet : Application gratuite, modulaire, évolutive et privilégiant le traitement local.
+
+---
+
+1. Présentation générale
+
+LexBoard est un clavier Android bilingue intelligent conçu pour offrir une expérience de saisie proche du clavier Samsung, tout en proposant des fonctions avancées de gestion des langues, de correction linguistique et de reconnaissance vocale.
+
+L'application doit permettre de saisir naturellement du texte en français, en anglais ou dans les deux langues simultanément.
+
+Elle doit notamment être capable de reconnaître le contexte linguistique d'une phrase, de préserver les termes techniques anglais dans un texte français et de proposer une dictée vocale performante.
+
+LexBoard doit rester un clavier indépendant. Il ne doit pas nécessiter la modification du clavier Samsung et doit pouvoir être sélectionné comme méthode de saisie Android.
+
+Objectifs principaux
+
+- Reproduire fidèlement l'ergonomie visuelle du clavier Samsung.
+- Proposer un véritable fonctionnement français/anglais.
+- Permettre la saisie bilingue simultanée.
+- Intégrer une reconnaissance vocale avec plusieurs moteurs sélectionnables.
+- Proposer une correction orthographique et grammaticale intelligente.
+- Protéger les termes techniques et les identifiants informatiques.
+- Fonctionner localement autant que possible.
+- Permettre à l'utilisateur de choisir le compromis entre qualité, rapidité, confidentialité et consommation de ressources.
+- Rester entièrement gratuit, sans composant payant obligatoire.
+
+---
+
+2. Interface graphique : reproduction du clavier Samsung
+
+2.1 Référence graphique obligatoire
+
+La capture d'écran fournie par l'utilisateur constitue la référence visuelle principale.
+
+L'objectif est de reproduire aussi fidèlement que possible :
+
+- Les proportions générales.
+- Les dimensions relatives des touches.
+- Les espacements horizontaux et verticaux.
+- Les formes arrondies.
+- Les couleurs et les contrastes.
+- La disposition des rangées.
+- La barre supérieure.
+- La disposition des touches spéciales.
+- La taille de la barre d'espace.
+
+Il ne s'agit pas de créer simplement un clavier sombre ressemblant à Samsung, mais de reprendre précisément son organisation visuelle.
+
+2.2 Barre supérieure
+
+La barre supérieure doit reprendre le style Samsung avec des icônes circulaires sur un fond sombre.
+
+Fonctions prévues :
+
+1. Coller.
+2. Annuler.
+3. Accès aux outils du clavier.
+4. Gestion du clavier et des dispositions.
+5. Outils de rédaction.
+6. Réglages.
+7. Dictée vocale.
+8. Menu supplémentaire.
+
+Aucune fonction emoji ne doit être intégrée au clavier final.
+
+La capture de référence contient une icône emoji, mais cette fonction ne correspond pas à l'utilisation souhaitée.
+
+La barre doit pouvoir évoluer sans modifier la disposition principale des touches.
+
+2.3 Rangée numérique
+
+La première rangée contient les chiffres de 1 à 0.
+
+Les caractères secondaires sont affichés en petit dans la partie supérieure des touches.
+
+Une touche de suppression est placée à droite.
+
+2.4 Première rangée alphabétique
+
+Disposition AZERTY :
+
+A Z E R T Y U I O P
+
+Une touche de suppression est placée à droite.
+
+2.5 Deuxième rangée alphabétique
+
+Disposition :
+
+Q S D F G H J K L M
+
+Une touche Entrée est placée à droite.
+
+2.6 Troisième rangée alphabétique
+
+Disposition :
+
+Majuscule – W X C V B N – ponctuation – Majuscule
+
+Les deux touches Maj doivent être visuellement identiques et utiliser un éclairage bleu lorsqu'elles sont activées.
+
+2.7 Rangée inférieure
+
+Disposition obligatoire :
+
+- Ctrl.
+- !#1.
+- Grande barre d'espace.
+- Globe.
+- Flèche gauche.
+- Flèche droite.
+
+La barre d'espace doit occuper la majeure partie de la largeur disponible.
+
+Elle doit afficher la langue actuellement sélectionnée :
+
+- Français (FR).
+- English (EN).
+- Français + English.
+
+Le globe doit permettre de changer de méthode de saisie Android et ne doit pas être confondu avec le sélecteur linguistique.
+
+2.8 Apparence des touches
+
+Les touches doivent reprendre les caractéristiques de la capture :
+
+- Fond sombre.
+- Touches principales gris anthracite.
+- Touches spéciales plus sombres.
+- Angles arrondis.
+- Lettres blanches.
+- Caractères secondaires gris clair.
+- Touches Maj bleues.
+- Ctrl bleu lorsqu'il est actif.
+- Texte de la barre d'espace parfaitement centré.
+
+L'interface doit s'adapter à la largeur disponible, notamment en mode paysage sur tablette.
+
+---
+
+3. Gestion des langues
+
+3.1 Trois modes linguistiques
+
+LexBoard doit proposer trois modes indépendants de la disposition physique AZERTY.
+
+Mode français
+
+- Français comme langue principale.
+- Suggestions françaises.
+- Correction française.
+- Dictionnaire français.
+- Ponctuation française.
+
+Mode anglais
+
+- Anglais comme langue principale.
+- Suggestions anglaises.
+- Correction anglaise.
+- Choix entre anglais britannique et américain.
+
+Mode bilingue simultané
+
+Le clavier doit accepter naturellement les phrases contenant du français et de l'anglais.
+
+Exemple :
+
+« Je vais modifier le build.gradle avant de lancer le workflow GitHub Actions. »
+
+Le système ne doit pas essayer de transformer les termes anglais en expressions françaises.
+
+Il doit pouvoir identifier les changements de langue à l'intérieur d'une même phrase.
+
+3.2 Anglais britannique et américain
+
+Le choix doit être configurable par livre, document ou préférence générale lorsque cela est pertinent.
+
+Variantes :
+
+- English UK.
+- English US.
+
+La correction doit respecter la variante sélectionnée.
+
+Exemples :
+
+- Colour / Color.
+- Organise / Organize.
+- Centre / Center.
+
+3.3 Reconnaissance automatique de la langue
+
+En mode bilingue, LexBoard doit pouvoir analyser les mots et les phrases pour déterminer leur langue.
+
+L'analyse doit tenir compte :
+
+- Du mot.
+- Du contexte.
+- De la phrase.
+- Des mots précédents.
+- Des termes techniques.
+- Des noms propres.
+
+Il ne faut pas traduire automatiquement les mots anglais.
+
+---
+
+4. Gestion de la touche Ctrl et des raccourcis
+
+La touche Ctrl doit être réellement fonctionnelle.
+
+4.1 Comportement visuel
+
+- État normal : touche sombre.
+- État actif : touche éclairée en bleu.
+- Après utilisation d'un raccourci : retour à l'état normal.
+- Possibilité de désactiver Ctrl en appuyant une seconde fois.
+
+4.2 Raccourcis obligatoires
+
+Raccourci| Fonction
+Ctrl + A| Tout sélectionner
+Ctrl + C| Copier
+Ctrl + V| Coller
+Ctrl + X| Couper
+Ctrl + Z| Annuler
+Ctrl + Y| Rétablir
+
+Les raccourcis doivent être envoyés à travers les interfaces Android appropriées.
+
+Il faudra prévoir des solutions de remplacement pour les applications qui ne prennent pas correctement en charge les événements clavier.
+
+Les fonctions Annuler et Rétablir ne peuvent pas être garanties dans toutes les applications Android.
+
+4.3 Navigation
+
+Les flèches gauche et droite doivent déplacer le curseur dans le champ de saisie.
+
+Les fonctions de sélection étendue pourront être ajoutées ultérieurement.
+
+---
+
+5. Reconnaissance vocale et intelligence artificielle
+
+Cette partie constitue un axe majeur de développement de LexBoard.
+
+L'utilisateur doit pouvoir choisir le fonctionnement de la reconnaissance vocale, sans être enfermé dans un seul moteur.
+
+5.1 Modes de fonctionnement sélectionnables
+
+Mode 1 – Reconnaissance entièrement locale
+
+Tout le traitement vocal est effectué sur l'appareil.
+
+Avantages :
+
+- Pas de connexion Internet nécessaire.
+- Confidentialité renforcée.
+- Pas de transmission des conversations à un serveur.
+- Utilisation sans abonnement.
+- Fonctionnement possible en déplacement.
+
+Inconvénients :
+
+- Consommation de RAM.
+- Consommation de batterie.
+- Temps de traitement variable.
+- Qualité dépendante du modèle et du matériel.
+
+Moteur à étudier en priorité : Whisper.cpp.
+
+Il faudra comparer plusieurs modèles :
+
+- Tiny.
+- Base.
+- Small.
+- Modèles quantifiés lorsque disponibles.
+
+Le modèle doit être choisi en fonction de la qualité réelle obtenue sur la Galaxy Tab S7+.
+
+Le modèle Small ne doit pas être chargé automatiquement si sa consommation de mémoire est excessive.
+
+Mode 2 – Reconnaissance en ligne
+
+Le traitement est confié à un service distant.
+
+Avantages :
+
+- Possibilité d'utiliser des modèles plus puissants.
+- Pas de téléchargement de modèles volumineux.
+- Réduction de la consommation de mémoire locale.
+- Possibilité d'obtenir une reconnaissance plus performante.
+
+Inconvénients :
+
+- Connexion Internet obligatoire.
+- Transmission de données vocales.
+- Dépendance à un fournisseur.
+- Risque de limites d'utilisation ou de coûts.
+
+Règle impérative : aucun service payant ne doit être activé sans avertissement et consentement explicite.
+
+Mode 3 – Reconnaissance hybride
+
+Ce mode combine les moteurs locaux et distants.
+
+Exemple de fonctionnement :
+
+1. La voix est reconnue localement.
+2. Le résultat est évalué.
+3. Si la qualité est suffisante, le texte est conservé.
+4. Si la qualité est insuffisante, une nouvelle analyse distante peut être proposée.
+5. L'utilisateur valide ou refuse le recours au service distant.
+
+Le passage en ligne ne doit jamais être automatique sans autorisation préalable.
+
+Mode 4 – Mode automatique intelligent
+
+Le système choisit le moteur le plus adapté en fonction :
+
+- De la connexion Internet.
+- De la mémoire disponible.
+- De la puissance de calcul.
+- De la langue parlée.
+- De la durée de l'enregistrement.
+- De la qualité estimée de la reconnaissance.
+- Du niveau de confidentialité souhaité.
+
+L'utilisateur doit pouvoir imposer un moteur particulier à tout moment.
+
+---
+
+6. Comparaison et sélection des moteurs vocaux
+
+LexBoard doit prévoir une architecture permettant d'ajouter et de comparer plusieurs moteurs.
+
+6.1 Moteurs locaux à étudier
+
+Moteur| Utilisation envisagée
+Whisper.cpp| Reconnaissance vocale multilingue
+whisper.rn ou intégration native équivalente| Alternative d'intégration mobile à évaluer
+Vosk| Reconnaissance locale avec modèles dédiés
+sherpa-onnx| Reconnaissance vocale locale et évolutive
+Android SpeechRecognizer| Reconnaissance via les services Android disponibles
+
+La disponibilité hors ligne d'Android SpeechRecognizer dépend du moteur installé et des services du fabricant.
+
+6.2 Moteurs distants à étudier
+
+Les fournisseurs doivent être comparés selon :
+
+- Gratuité réelle.
+- Quotas gratuits.
+- Qualité du français.
+- Qualité de l'anglais.
+- Reconnaissance des phrases bilingues.
+- Latence.
+- Confidentialité.
+- Conditions d'utilisation.
+- Possibilité d'intégration Android.
+
+Les API payantes ne doivent pas être considérées comme des solutions gratuites.
+
+6.3 Tableau comparatif des moteurs
+
+L'application devra éventuellement proposer un écran de comparaison :
+
+Critère| Description
+Précision| Nombre d'erreurs de transcription
+Français| Qualité en français
+Anglais| Qualité en anglais
+Bilingue| Gestion du changement de langue
+Ponctuation| Ponctuation automatique
+Vitesse| Temps de transcription
+Mémoire| Consommation de RAM
+Batterie| Consommation énergétique
+Hors ligne| Fonctionnement sans Internet
+Confidentialité| Local ou distant
+
+Un mode de test permettra de dicter le même texte avec plusieurs moteurs et de comparer les résultats.
+
+---
+
+7. Traitement intelligent du texte après dictée
+
+La reconnaissance vocale et la correction linguistique doivent être deux opérations distinctes.
+
+Une transcription correcte ne doit pas être modifiée inutilement.
+
+Le traitement après transcription peut comprendre :
+
+1. Correction des erreurs de reconnaissance.
+2. Correction orthographique.
+3. Correction grammaticale.
+4. Correction de la ponctuation.
+5. Gestion des majuscules.
+6. Identification des mots anglais.
+7. Conservation des termes techniques.
+8. Mise en forme du texte.
+
+L'utilisateur doit pouvoir choisir :
+
+- Transcription brute.
+- Transcription avec ponctuation.
+- Transcription corrigée.
+- Transcription corrigée et mise en forme.
+
+Une option doit permettre de désactiver toute modification du texte reconnu.
+
+---
+
+8. Correction orthographique et grammaticale
+
+La correction doit être disponible pour les trois modes linguistiques.
+
+Fonctions :
+
+- Orthographe française.
+- Grammaire française.
+- Orthographe anglaise.
+- Grammaire anglaise.
+- Anglais britannique et américain.
+- Ponctuation.
+- Accords.
+- Conjugaison.
+- Détection des répétitions.
+- Suggestions contextuelles.
+
+8.1 Protection des termes techniques
+
+Le système doit préserver les éléments suivants :
+
+- Noms de fichiers.
+- Extensions.
+- Classes.
+- Variables.
+- Fonctions.
+- Commandes.
+- URL.
+- Identifiants.
+- Noms de logiciels.
+- Termes techniques.
+- Expressions propres aux univers de fiction.
+
+Exemples :
+
+"BilingualKeyboardService.kt"
+
+"Ctrl+Shift+Z"
+
+"build.gradle.kts"
+
+"GitHub Actions"
+
+Ces expressions ne doivent pas être corrigées comme des mots ordinaires.
+
+8.2 Dictionnaires personnalisés
+
+Prévoir :
+
+- Dictionnaire utilisateur.
+- Dictionnaire technique.
+- Dictionnaire informatique.
+- Dictionnaires spécialisés.
+- Termes fréquemment utilisés.
+- Liste des mots à protéger.
+- Possibilité d'ajouter et supprimer des termes.
+
+8.3 Correction contextuelle
+
+La correction doit tenir compte de la phrase entière.
+
+Elle ne doit pas remplacer automatiquement un mot uniquement parce qu'il est absent du dictionnaire français.
+
+---
+
+9. Barre d'outils et fonctions de rédaction
+
+La barre supérieure doit proposer :
+
+- Coller.
+- Annuler.
+- Outils de saisie.
+- Gestion du clavier.
+- Outils de rédaction.
+- Réglages.
+- Dictée.
+- Menu supplémentaire.
+
+Les fonctions supplémentaires pourront être organisées dans un menu pour conserver une interface compacte.
+
+9.1 Presse-papiers
+
+Fonctions prévues :
+
+- Coller le dernier élément.
+- Historique du presse-papiers.
+- Épingler des éléments.
+- Supprimer les éléments.
+- Gérer plusieurs extraits.
+
+L'historique devra être soumis à des règles de confidentialité et de conservation configurables.
+
+9.2 Annulation et rétablissement
+
+Prévoir un historique local des modifications effectuées par LexBoard.
+
+Cette fonction devra être indépendante des raccourcis système lorsque cela est techniquement possible.
+
+Il faudra distinguer les modifications faites par le clavier de celles faites par l'application de rédaction.
+
+---
+
+10. Architecture technique
+
+L'application doit être organisée en modules indépendants.
+
+Modules principaux :
+
+1. Interface du clavier.
+2. Service Android IME.
+3. Gestion linguistique.
+4. Moteur de correction.
+5. Reconnaissance vocale.
+6. Gestion des modèles IA.
+7. Gestion des dictionnaires.
+8. Presse-papiers.
+9. Gestion des raccourcis.
+10. Paramètres.
+11. Gestion de la mémoire.
+12. Historique et statistiques.
+
+10.1 Architecture des moteurs vocaux
+
+Créer une interface commune pour tous les moteurs.
+
+Chaque moteur doit pouvoir être activé ou désactivé sans modifier le fonctionnement du reste de l'application.
+
+Prévoir :
+
+- Un gestionnaire de moteurs.
+- Un gestionnaire de modèles.
+- Un système de téléchargement.
+- Un contrôle d'intégrité des modèles.
+- Un système de chargement et déchargement.
+- Une gestion des erreurs.
+- Un système de comparaison.
+- Un suivi des ressources.
+
+10.2 Gestion de la mémoire
+
+L'application doit tenir compte des 6 Go de RAM de la Galaxy Tab S7+.
+
+Principes :
+
+- Ne pas charger simultanément plusieurs gros modèles inutilement.
+- Libérer les modèles inutilisés.
+- Détecter la pression mémoire.
+- Proposer des modèles plus légers.
+- Éviter les traitements lourds pendant la saisie.
+- Ne pas bloquer l'interface du clavier.
+- Prévoir une interruption propre des opérations.
+
+10.3 Compatibilité Android
+
+- Android 13 minimum pour l'appareil de référence.
+- Architecture compatible avec les appareils Android récents.
+- Clavier utilisable dans les applications courantes.
+- Gestion des orientations portrait et paysage.
+- Compatibilité avec les tablettes.
+- Gestion correcte des méthodes de saisie Android.
+
+---
+
+11. Confidentialité et sécurité
+
+La confidentialité doit être un principe central.
+
+Paramètres à prévoir :
+
+- Mode local uniquement.
+- Autorisation explicite des traitements distants.
+- Avertissement avant transmission audio.
+- Aucun enregistrement vocal permanent par défaut.
+- Suppression des fichiers audio temporaires après traitement.
+- Protection des données du presse-papiers.
+- Contrôle des modèles téléchargés.
+- Gestion des permissions Android.
+- Absence de transmission cachée.
+
+L'utilisateur doit toujours savoir si son audio reste sur l'appareil ou quitte celui-ci.
+
+---
+
+12. Paramètres de l'application
+
+Prévoir des rubriques distinctes :
+
+Clavier
+
+- Apparence.
+- Taille des touches.
+- Hauteur.
+- Espacement.
+- Barre supérieure.
+- Mode sombre.
+- Sons et vibrations.
+
+Langues
+
+- Français.
+- Anglais.
+- Bilingue.
+- Anglais UK/US.
+- Dictionnaires.
+
+Reconnaissance vocale
+
+- Mode local.
+- Mode en ligne.
+- Mode hybride.
+- Mode automatique.
+- Choix du moteur.
+- Choix du modèle.
+- Langue de reconnaissance.
+- Ponctuation.
+- Correction après transcription.
+
+Intelligence artificielle
+
+- Moteur de correction.
+- Modèle utilisé.
+- Niveau de correction.
+- Protection des termes techniques.
+- Gestion des ressources.
+
+Confidentialité
+
+- Autorisations.
+- Données temporaires.
+- Historique.
+- Transmission distante.
+- Suppression des données.
+
+---
+
+13. Feuille de route de développement
+
+Phase 1 – Stabilisation du clavier
+
+Priorité absolue.
+
+- Corriger les erreurs Kotlin.
+- Corriger tous les appels KeyEvent.
+- Faire fonctionner Ctrl.
+- Vérifier les raccourcis.
+- Stabiliser le service IME.
+- Vérifier les touches AZERTY.
+- Vérifier la navigation.
+- Conserver la version Android et "version.txt" cohérents.
+
+Phase 2 – Reproduction visuelle Samsung
+
+- Reprendre précisément la capture de référence.
+- Refaire les proportions.
+- Refaire les espacements.
+- Refaire les couleurs.
+- Refaire les touches spéciales.
+- Refaire la barre supérieure.
+- Adapter l'affichage à la tablette.
+- Tester les différents modes linguistiques dans la barre d'espace.
+
+Phase 3 – Gestion linguistique
+
+- Français.
+- Anglais.
+- Bilingue simultané.
+- Anglais UK/US.
+- Détection des langues.
+- Suggestions.
+- Dictionnaires personnalisés.
+- Protection des termes techniques.
+
+Phase 4 – Reconnaissance vocale
+
+- Intégrer un premier moteur local.
+- Évaluer Whisper.cpp.
+- Comparer Vosk et sherpa-onnx.
+- Étudier Android SpeechRecognizer.
+- Créer une architecture interchangeable.
+- Ajouter le choix du moteur.
+- Gérer les modèles et la mémoire.
+
+Phase 5 – Intelligence artificielle et correction
+
+- Correction française.
+- Correction anglaise.
+- Correction bilingue.
+- Correction contextuelle.
+- Protection des termes techniques.
+- Correction après dictée.
+- Comparaison de plusieurs moteurs.
+
+Phase 6 – Optimisation
+
+- Réduction de la consommation mémoire.
+- Réduction de la consommation batterie.
+- Amélioration de la vitesse.
+- Tests sur tablette.
+- Tests de stabilité.
+- Gestion des erreurs.
+- Tests hors ligne.
+
+Phase 7 – Version avancée
+
+- Personnalisation complète.
+- Historique intelligent.
+- Statistiques linguistiques.
+- Dictionnaires spécialisés.
+- Profils de rédaction.
+- Gestion avancée des modèles IA.
+
+---
+
+14. Idées d'améliorations futures
+
+Ces fonctionnalités ne sont pas obligatoires pour la première version. Elles constituent une réserve d'évolutions possibles.
+
+14.1 Dictée intelligente avancée
+
+- Détection automatique du français et de l'anglais dans une même phrase.
+- Reconnaissance de plusieurs intervenants.
+- Commandes vocales de ponctuation.
+- Commandes vocales de mise en forme.
+- Correction des hésitations.
+- Suppression facultative des répétitions.
+- Reconnaissance des noms propres.
+- Dictionnaires personnels utilisés pendant la transcription.
+
+14.2 Profils de rédaction
+
+Permettre de choisir un profil :
+
+- Conversation.
+- Professionnel.
+- Technique.
+- Littéraire.
+- Administratif.
+- Informatique.
+- Traduction.
+
+Chaque profil peut adapter les suggestions et le niveau de correction.
+
+14.3 Mémoire linguistique personnelle
+
+Créer un dictionnaire évolutif qui apprend les préférences de l'utilisateur.
+
+Exemples :
+
+- Expressions préférées.
+- Termes techniques fréquents.
+- Noms propres.
+- Abréviations.
+- Mots à ne jamais corriger.
+
+Cette mémoire doit rester locale et modifiable.
+
+14.4 Traduction facultative
+
+Ajouter ultérieurement une fonction de traduction :
+
+- Français vers anglais.
+- Anglais vers français.
+- Traduction bilingue contextuelle.
+- Préservation des noms propres.
+- Protection des expressions techniques.
+
+La traduction doit rester une fonction distincte de la correction.
+
+14.5 Outils de rédaction avancés
+
+- Reformulation.
+- Résumé.
+- Correction du ton.
+- Développement d'une phrase.
+- Simplification.
+- Amélioration de la fluidité.
+- Vérification de cohérence.
+
+Ces outils doivent être accessibles depuis la barre supérieure sans encombrer le clavier.
+
+14.6 Comparateur de modèles IA
+
+Créer un laboratoire permettant de tester plusieurs moteurs avec le même texte.
+
+Comparer :
+
+- Précision.
+- Temps de traitement.
+- Consommation mémoire.
+- Consommation batterie.
+- Qualité linguistique.
+- Qualité de la dictée.
+- Qualité de la correction.
+
+L'utilisateur pourra choisir son moteur préféré selon ses résultats.
+
+14.7 Mode économie de ressources
+
+Un profil spécifique pour les appareils moins puissants :
+
+- Modèles légers.
+- Chargement à la demande.
+- Déchargement automatique.
+- Réduction des traitements en arrière-plan.
+- Priorité à la réactivité du clavier.
+
+14.8 Personnalisation visuelle
+
+À terme :
+
+- Thèmes.
+- Couleurs.
+- Hauteur des touches.
+- Taille des caractères.
+- Espacement.
+- Personnalisation de la barre supérieure.
+- Profils tablette et téléphone.
+
+La disposition Samsung de référence doit toutefois rester le thème initial.
+
+---
+
+15. Gestion des versions et des livraisons
+
+Chaque livraison doit respecter les règles suivantes.
+
+- Incrémenter systématiquement "versionCode".
+- Mettre à jour "versionName".
+- Mettre à jour "version.txt".
+- Vérifier la cohérence entre les trois valeurs.
+- Inclure "version.txt" à la racine du ZIP.
+- Conserver les sources complètes.
+- Conserver le workflow GitHub Actions.
+- Vérifier l'intégrité de l'archive.
+- Vérifier les fichiers XML et YAML.
+- Effectuer une compilation réelle avant d'annoncer un APK compilé.
+
+Les versions ne doivent jamais être réutilisées pour des livraisons successives.
+
+Chaque livraison doit disposer d'un rapport indiquant :
+
+- Numéro de version.
+- Modifications.
+- Corrections.
+- Tests réalisés.
+- Résultat de compilation.
+- Éventuels problèmes restant à résoudre.
+
+Une compilation en échec ne doit jamais être présentée comme une livraison fonctionnelle.
+
+---
+
+16. Critères d'acceptation
+
+LexBoard ne pourra être considérée comme stable que lorsque les tests suivants seront réussis.
+
+Interface
+
+- Correspondance visuelle avec la capture Samsung.
+- Touches correctement positionnées.
+- Adaptation à la tablette.
+- Bonne lisibilité.
+- Barre d'espace fonctionnelle.
+
+Saisie
+
+- Toutes les lettres fonctionnent.
+- Les chiffres fonctionnent.
+- Les symboles fonctionnent.
+- Les touches Maj fonctionnent.
+- La suppression fonctionne.
+- Entrée fonctionne.
+- Navigation fonctionne.
+
+Raccourcis
+
+- Ctrl s'allume.
+- Ctrl+A fonctionne.
+- Ctrl+C fonctionne.
+- Ctrl+V fonctionne.
+- Ctrl+X fonctionne.
+- Ctrl+Z fonctionne lorsque l'application le permet.
+- Ctrl+Y fonctionne lorsque l'application le permet.
+
+Langues
+
+- Français fonctionnel.
+- Anglais fonctionnel.
+- Bilingue fonctionnel.
+- Sélection UK/US fonctionnelle.
+- Termes techniques préservés.
+
+Dictée
+
+- Moteur local fonctionnel.
+- Moteur sélectionnable.
+- Transcription française.
+- Transcription anglaise.
+- Transcription bilingue.
+- Ponctuation.
+- Gestion des erreurs.
+- Aucun envoi distant sans autorisation.
+
+Performance
+
+- Clavier réactif.
+- Pas de blocage pendant une transcription.
+- Gestion correcte de la mémoire.
+- Pas de fermeture intempestive.
+- Fonctionnement stable sur la Galaxy Tab S7+.
+
+---
+
+17. Principes directeurs du projet
+
+Les décisions de développement doivent respecter ces priorités :
+
+1. Gratuité : aucune fonction essentielle ne doit dépendre d'un abonnement.
+2. Liberté : possibilité de choisir les moteurs.
+3. Confidentialité : traitement local privilégié.
+4. Qualité : comparaison réelle des solutions.
+5. Simplicité : interface proche de Samsung.
+6. Modularité : possibilité d'ajouter de nouveaux moteurs.
+7. Performance : adaptation aux ressources disponibles.
+8. Fiabilité : tests réels avant validation d'une livraison.
+9. Évolutivité : architecture prévue pour les futures fonctions.
+10. Maîtrise : l'utilisateur garde le contrôle sur les traitements IA et les transmissions de données.
+
+Objectif final : créer un clavier Android bilingue complet, agréable à utiliser, visuellement fidèle au clavier Samsung, doté d'une reconnaissance vocale performante et configurable, et capable d'évoluer vers un véritable assistant de rédaction multilingue sans perdre sa fonction première de clavier.
