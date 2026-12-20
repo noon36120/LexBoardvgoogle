@@ -105,6 +105,9 @@ class LexBoardImeService :
     KeyboardBubbleController.onRestoreRequested = {
       runCatching { requestShowSelf(InputMethodManager.SHOW_IMPLICIT) }
     }
+    KeyboardBubbleController.onDictationToggleRequested = {
+      toggleDictation(_settingsFlow.value, fromBubble = true)
+    }
 
     serviceScope.launch {
       preferences.settingsFlow.collect { loaded ->
@@ -223,6 +226,7 @@ class LexBoardImeService :
 
   override fun onDestroy() {
     KeyboardBubbleController.onRestoreRequested = null
+    KeyboardBubbleController.onDictationToggleRequested = null
     if (::voiceEngineManager.isInitialized) {
       voiceEngineManager.releaseAll()
     }
@@ -476,7 +480,7 @@ class LexBoardImeService :
     refreshLinguisticContext(_settingsFlow.value)
   }
 
-  private fun toggleDictation(settings: LexBoardSettings) {
+  private fun toggleDictation(settings: LexBoardSettings, fromBubble: Boolean = false) {
     if (voiceState is VoiceUiState.Listening) {
       if (voiceEngineManager.whisperEngine.isActive()) {
         voiceEngineManager.whisperEngine.stopRecording()
@@ -493,11 +497,14 @@ class LexBoardImeService :
         message = "Autorisez le microphone dans LexBoard pour activer la dictée vocale.",
         needsMicPermission = true,
       )
+      KeyboardBubbleController.updateVisualState(BubbleVoiceVisualState.IDLE)
+      if (fromBubble) openCompanionApp()
       return
     }
     val preferred = voiceEngineManager.availableEngines(settings)
       .firstOrNull { it.id == settings.selectedVoiceEngineId }
     val (activeEngine, _) = voiceEngineManager.resolveActiveEngine(settings)
+    val shouldAutoCommit = fromBubble || KeyboardBubbleController.isMinimized.value
 
     if (activeEngine.id == "whisper_cpp") {
       val modelPath = voiceEngineManager.bestWhisperModelPath()
@@ -509,6 +516,7 @@ class LexBoardImeService :
           isLocal = true,
           partialText = "Enregistrement Whisper en cours… appuyez sur Arrêter pour transcrire.",
         )
+        KeyboardBubbleController.updateVisualState(BubbleVoiceVisualState.LISTENING)
         voiceEngineManager.whisperEngine.startRecordingAndTranscribe(
           modelPath = modelPath,
           languageMode = settings.languageMode,
@@ -530,6 +538,7 @@ class LexBoardImeService :
               engineName = label,
               rawText = "Transcription locale en cours avec $fileName…",
             )
+            KeyboardBubbleController.updateVisualState(BubbleVoiceVisualState.PROCESSING)
           },
           onFinal = { raw, durationMs ->
             val report = correctionEngine.analyzeAndProcess(
@@ -541,15 +550,24 @@ class LexBoardImeService :
               userDictionary = settings.userDictionary,
               protectedTerms = settings.protectedTerms,
             )
-            voiceState = VoiceUiState.Result(
-              engineName = label,
-              rawText = raw,
-              processedText = report.processedText,
-              isLocal = true,
-              processingTimeMs = durationMs,
-            )
+            KeyboardBubbleController.updateVisualState(BubbleVoiceVisualState.IDLE)
+            if (shouldAutoCommit && currentInputConnection != null && report.processedText.isNotBlank()) {
+              val before = currentInputConnection?.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+              val prefix = if (before.isNotEmpty() && !before.endsWith(" ") && !before.endsWith("\n")) " " else ""
+              commitTextInternal(prefix + report.processedText, recordUndo = true)
+              voiceState = VoiceUiState.Idle
+            } else {
+              voiceState = VoiceUiState.Result(
+                engineName = label,
+                rawText = raw,
+                processedText = report.processedText,
+                isLocal = true,
+                processingTimeMs = durationMs,
+              )
+            }
           },
           onError = { message ->
+            KeyboardBubbleController.updateVisualState(BubbleVoiceVisualState.IDLE)
             voiceState = VoiceUiState.Error(message = message)
           },
         )
@@ -563,6 +581,7 @@ class LexBoardImeService :
       activeEngine.name
     }
     voiceState = VoiceUiState.Listening(engineName = displayEngineName, isLocal = activeEngine.isLocal)
+    KeyboardBubbleController.updateVisualState(BubbleVoiceVisualState.LISTENING)
 
     voiceEngineManager.androidSpeechEngine.startListening(
       languageMode = settings.languageMode,
@@ -591,14 +610,23 @@ class LexBoardImeService :
           userDictionary = settings.userDictionary,
           protectedTerms = settings.protectedTerms,
         )
-        voiceState = VoiceUiState.Result(
-          engineName = displayEngineName,
-          rawText = raw,
-          processedText = report.processedText,
-          isLocal = activeEngine.isLocal,
-        )
+        KeyboardBubbleController.updateVisualState(BubbleVoiceVisualState.IDLE)
+        if (shouldAutoCommit && currentInputConnection != null && report.processedText.isNotBlank()) {
+          val before = currentInputConnection?.getTextBeforeCursor(1, 0)?.toString().orEmpty()
+          val prefix = if (before.isNotEmpty() && !before.endsWith(" ") && !before.endsWith("\n")) " " else ""
+          commitTextInternal(prefix + report.processedText, recordUndo = true)
+          voiceState = VoiceUiState.Idle
+        } else {
+          voiceState = VoiceUiState.Result(
+            engineName = displayEngineName,
+            rawText = raw,
+            processedText = report.processedText,
+            isLocal = activeEngine.isLocal,
+          )
+        }
       },
       onError = { message ->
+        KeyboardBubbleController.updateVisualState(BubbleVoiceVisualState.IDLE)
         voiceState = VoiceUiState.Error(message = message)
       },
     )

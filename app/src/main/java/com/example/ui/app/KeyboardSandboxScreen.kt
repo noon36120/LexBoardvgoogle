@@ -149,7 +149,7 @@ fun KeyboardSandboxScreen(
               color = LexBlueContainer,
             ) {
               Text(
-                text = "0.1.6",
+                text = "0.1.7",
                 style = MaterialTheme.typography.labelSmall,
                 color = LexBluePrimary,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -276,9 +276,9 @@ fun KeyboardSandboxScreen(
             )
             Text(
               text = if (isKeyboardMinimized) {
-                "Ne s'ouvre plus automatiquement. Touchez le rond flottant ou « Réactiver »."
+                "Appui court sur la bulle : dicter / arrêter (texte inséré directement). Appui long : réafficher le clavier."
               } else {
-                "Réduit LexBoard en un rond surimprimé pour éviter qu'il ne s'affiche à chaque champ."
+                "Réduit le clavier en bulle micro : appui court pour dicter, appui long pour réafficher le clavier."
               },
               style = MaterialTheme.typography.bodyMedium,
               color = LexTextSecondary,

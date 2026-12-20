@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -23,24 +24,40 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
 
+enum class BubbleVoiceVisualState {
+  IDLE,
+  LISTENING,
+  PROCESSING,
+}
+
 /**
  * Manages the user-activated "minimize keyboard to floating circular bubble" state.
- * When minimized, LexBoardImeService returns false from onEvaluateInputViewShown()
- * so tapping text fields never pops the keyboard back up until the user taps the bubble.
+ * - Short tap on the bubble: starts/stops voice dictation directly (auto-inserts text into active field).
+ * - Long press (~550 ms) on the bubble: restores the full LexBoard keyboard.
+ * - Drag on the bubble: moves it anywhere on screen.
  */
 object KeyboardBubbleController {
+
+  private const val LONG_PRESS_TIMEOUT_MS = 550L
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private val _isMinimized = MutableStateFlow(false)
   val isMinimized: StateFlow<Boolean> = _isMinimized.asStateFlow()
 
-  private var bubbleView: View? = null
+  private var bubbleView: ImageView? = null
+  private var bubbleBg: GradientDrawable? = null
   private var bubbleParams: WindowManager.LayoutParams? = null
   private var lastX: Int = 24
   private var lastY: Int = 360
+  private var currentStrokePx: Int = 4
+  private var currentVisualState: BubbleVoiceVisualState = BubbleVoiceVisualState.IDLE
+  private var appContextRef: Context? = null
 
-  /** Registered by LexBoardImeService while alive to pop the keyboard back up immediately on tap. */
+  /** Registered by LexBoardImeService while alive to pop the keyboard back up on long press. */
   var onRestoreRequested: (() -> Unit)? = null
+
+  /** Registered by LexBoardImeService while alive to start/stop dictation on short tap. */
+  var onDictationToggleRequested: (() -> Unit)? = null
 
   fun canDrawOverlays(context: Context): Boolean =
     runCatching {
@@ -70,6 +87,7 @@ object KeyboardBubbleController {
   fun minimize(context: Context, onHideIme: (() -> Unit)? = null): Boolean {
     if (!canDrawOverlays(context)) return false
     val appContext = context.applicationContext
+    appContextRef = appContext
     _isMinimized.value = true
     onHideIme?.invoke()
     mainHandler.post { showBubbleInternal(appContext) }
@@ -80,15 +98,51 @@ object KeyboardBubbleController {
   fun restore(context: Context) {
     val appContext = context.applicationContext
     _isMinimized.value = false
+    currentVisualState = BubbleVoiceVisualState.IDLE
     mainHandler.post {
       removeBubbleInternal(appContext)
       onRestoreRequested?.invoke()
     }
   }
 
+  /** Updates the bubble border/icon to reflect idle, listening (red stop), or Whisper processing (amber). */
+  fun updateVisualState(state: BubbleVoiceVisualState) {
+    currentVisualState = state
+    mainHandler.post { applyVisualState() }
+  }
+
+  private fun applyVisualState() {
+    val view = bubbleView ?: return
+    val bg = bubbleBg ?: return
+    val ctx = appContextRef ?: view.context
+    when (currentVisualState) {
+      BubbleVoiceVisualState.IDLE -> {
+        bg.setColor(Color.parseColor("#E617191E"))
+        bg.setStroke(currentStrokePx, Color.parseColor("#FF4A90E2"))
+        view.setImageDrawable(ContextCompat.getDrawable(ctx, R.drawable.ic_bubble_mic))
+        view.contentDescription = "Dicter avec LexBoard (appui long pour réafficher le clavier)"
+      }
+      BubbleVoiceVisualState.LISTENING -> {
+        bg.setColor(Color.parseColor("#EE3D1A1E"))
+        bg.setStroke(currentStrokePx, Color.parseColor("#FFEF4444"))
+        view.setImageDrawable(ContextCompat.getDrawable(ctx, R.drawable.ic_bubble_stop))
+        view.contentDescription = "Arrêter la dictée et transcrire"
+      }
+      BubbleVoiceVisualState.PROCESSING -> {
+        bg.setColor(Color.parseColor("#EE242B3D"))
+        bg.setStroke(currentStrokePx, Color.parseColor("#FFF59E0B"))
+        view.setImageDrawable(ContextCompat.getDrawable(ctx, R.drawable.ic_bubble_mic))
+        view.contentDescription = "Transcription vocale en cours"
+      }
+    }
+  }
+
   @SuppressLint("ClickableViewAccessibility")
   private fun showBubbleInternal(appContext: Context) {
-    if (bubbleView != null) return
+    if (bubbleView != null) {
+      applyVisualState()
+      return
+    }
     val windowManager = runCatching {
       appContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     }.getOrNull() ?: return
@@ -96,21 +150,21 @@ object KeyboardBubbleController {
     val density = appContext.resources.displayMetrics.density
     val sizePx = (56f * density).toInt()
     val iconPadPx = (14f * density).toInt()
-    val strokePx = (2f * density).toInt().coerceAtLeast(2)
+    currentStrokePx = (2.5f * density).toInt().coerceAtLeast(2)
     val touchSlopPx = (10f * density)
 
     val bg = GradientDrawable().apply {
       shape = GradientDrawable.OVAL
       setColor(Color.parseColor("#E617191E"))
-      setStroke(strokePx, Color.parseColor("#FF4A90E2"))
+      setStroke(currentStrokePx, Color.parseColor("#FF4A90E2"))
     }
 
     val bubble = ImageView(appContext).apply {
       background = bg
-      setImageDrawable(ContextCompat.getDrawable(appContext, R.drawable.ic_bubble_keyboard))
+      setImageDrawable(ContextCompat.getDrawable(appContext, R.drawable.ic_bubble_mic))
       setPadding(iconPadPx, iconPadPx, iconPadPx, iconPadPx)
       elevation = 10f * density
-      contentDescription = "Réactiver le clavier LexBoard"
+      contentDescription = "Dicter avec LexBoard (appui long pour réafficher le clavier)"
     }
 
     val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -137,6 +191,15 @@ object KeyboardBubbleController {
     var startX = 0
     var startY = 0
     var moved = false
+    var longPressTriggered = false
+
+    val longPressRunnable = Runnable {
+      if (!moved) {
+        longPressTriggered = true
+        runCatching { bubble.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+        restore(appContext)
+      }
+    }
 
     bubble.setOnTouchListener { _, event ->
       when (event.actionMasked) {
@@ -146,6 +209,8 @@ object KeyboardBubbleController {
           startX = params.x
           startY = params.y
           moved = false
+          longPressTriggered = false
+          mainHandler.postDelayed(longPressRunnable, LONG_PRESS_TIMEOUT_MS)
           true
         }
         MotionEvent.ACTION_MOVE -> {
@@ -153,6 +218,7 @@ object KeyboardBubbleController {
           val dy = (event.rawY - startRawY)
           if (abs(dx) > touchSlopPx || abs(dy) > touchSlopPx) {
             moved = true
+            mainHandler.removeCallbacks(longPressRunnable)
           }
           val metrics = appContext.resources.displayMetrics
           params.x = (startX + dx.toInt()).coerceIn(0, (metrics.widthPixels - sizePx).coerceAtLeast(0))
@@ -163,9 +229,21 @@ object KeyboardBubbleController {
           true
         }
         MotionEvent.ACTION_UP -> {
-          if (!moved) {
-            restore(appContext)
+          mainHandler.removeCallbacks(longPressRunnable)
+          if (!moved && !longPressTriggered) {
+            runCatching { bubble.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
+            val dictationAction = onDictationToggleRequested
+            if (dictationAction != null) {
+              dictationAction.invoke()
+            } else {
+              // Fallback if IME service is not attached yet
+              restore(appContext)
+            }
           }
+          true
+        }
+        MotionEvent.ACTION_CANCEL -> {
+          mainHandler.removeCallbacks(longPressRunnable)
           true
         }
         else -> false
@@ -177,7 +255,9 @@ object KeyboardBubbleController {
     }.isSuccess
     if (added) {
       bubbleView = bubble
+      bubbleBg = bg
       bubbleParams = params
+      applyVisualState()
     } else {
       _isMinimized.value = false
     }
@@ -192,6 +272,7 @@ object KeyboardBubbleController {
       runCatching { windowManager.removeView(view) }
     }
     bubbleView = null
+    bubbleBg = null
     bubbleParams = null
   }
 }
