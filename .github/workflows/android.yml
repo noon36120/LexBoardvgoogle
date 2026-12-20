@@ -39,7 +39,7 @@ jobs:
           fi
           echo "sdkmanager : $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install "platforms;android-37" || "$SDKMANAGER" --install "platforms;android-37.0" || true
+          "$SDKMANAGER" --install "platforms;android-37.0" || "$SDKMANAGER" --install "platforms;android-37" || true
           "$SDKMANAGER" --install "platform-tools" || true
 
       - name: Installer Gradle 9.3.1 (avec cache)
@@ -57,19 +57,16 @@ jobs:
           echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
           echo "Version détectée : $APP_VERSION"
 
-      - name: Préparer debug.keystore
+      - name: Préparer debug.keystore pour Gradle
         shell: bash
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "Décodage de debug.keystore depuis le secret DEBUG_KEYSTORE_BASE64..."
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > debug.keystore
-          elif [ -f debug.keystore.base64 ]; then
-            echo "Décodage de debug.keystore depuis debug.keystore.base64..."
+          if [ -f debug.keystore.base64 ]; then
+            echo "Décodage de debug.keystore.base64 du dépôt (requis par debugConfig)..."
             tr -d '\n\r ' < debug.keystore.base64 | base64 --decode > debug.keystore
-          elif [ ! -f debug.keystore ]; then
-            echo "Génération d'un debug.keystore compatible debugConfig..."
+          fi
+          if [ ! -f debug.keystore ] || ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey > /dev/null 2>&1; then
+            echo "Génération d'un debug.keystore temporaire compatible debugConfig..."
+            rm -f debug.keystore
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -80,7 +77,6 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-          ls -lh debug.keystore
 
       - name: Compiler (debug)
         shell: bash
@@ -92,13 +88,57 @@ jobs:
             gradle :app:assembleDebug --stacktrace
           fi
 
+      - name: Re-signer l'APK debug avec votre clé DEBUG GitHub
+        shell: bash
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          DEBUG_STORE_PASSWORD: ${{ secrets.DEBUG_STORE_PASSWORD }}
+          DEBUG_KEY_ALIAS: ${{ secrets.DEBUG_KEY_ALIAS }}
+          DEBUG_KEY_PASSWORD: ${{ secrets.DEBUG_KEY_PASSWORD }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ] || [ -z "$DEBUG_STORE_PASSWORD" ] || [ -z "$DEBUG_KEY_ALIAS" ] || [ -z "$DEBUG_KEY_PASSWORD" ]; then
+            echo "Secrets DEBUG_* incomplets : l'APK conserve la signature debug du dépôt."
+            exit 0
+          fi
+
+          CUSTOM_KS="$RUNNER_TEMP/custom-debug.keystore"
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$CUSTOM_KS"
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner introuvable dans $SDK_ROOT/build-tools."
+            exit 1
+          fi
+          echo "apksigner : $APKSIGNER"
+
+          APK_FILE="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n1)"
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::Aucun APK debug trouvé."
+            exit 1
+          fi
+
+          SIGNED_APK="$RUNNER_TEMP/lexboard-debug-resigned.apk"
+          "$APKSIGNER" sign \
+            --ks "$CUSTOM_KS" \
+            --ks-pass "env:DEBUG_STORE_PASSWORD" \
+            --ks-key-alias "$DEBUG_KEY_ALIAS" \
+            --key-pass "env:DEBUG_KEY_PASSWORD" \
+            --out "$SIGNED_APK" \
+            "$APK_FILE"
+
+          "$APKSIGNER" verify --print-certs "$SIGNED_APK"
+          mv "$SIGNED_APK" "$APK_FILE"
+          rm -f "$CUSTOM_KS"
+          echo "APK debug re-signé avec succès avec votre clé DEBUG GitHub."
+
       - name: Préparer my-upload-key.jks (release)
         if: ${{ env.RELEASE_KEYSTORE_BASE64 != '' && env.RELEASE_STORE_PASSWORD != '' && env.RELEASE_KEY_PASSWORD != '' }}
         shell: bash
         run: |
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
           if [ -n "$RELEASE_KEY_ALIAS" ] && [ "$RELEASE_KEY_ALIAS" != "upload" ]; then
-            echo "::warning::app/build.gradle.kts utilise keyAlias = \"upload\". Vérifiez que le secret RELEASE_KEY_ALIAS et votre keystore utilisent bien l'alias 'upload'."
+            echo "::warning::app/build.gradle.kts utilise keyAlias = \"upload\". Vérifiez que votre keystore release utilise bien l'alias 'upload'."
           fi
           echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
           echo "STORE_PASSWORD=$RELEASE_STORE_PASSWORD" >> "$GITHUB_ENV"
@@ -119,7 +159,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          rm -f "$GITHUB_WORKSPACE/my-upload-key.jks"
+          rm -f "$GITHUB_WORKSPACE/my-upload-key.jks" "$RUNNER_TEMP/custom-debug.keystore"
 
       - name: Publier l'APK debug
         uses: actions/upload-artifact@v4
