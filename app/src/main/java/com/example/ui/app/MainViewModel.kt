@@ -404,6 +404,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         protectTechnical = settings.protectTechnicalTerms,
         userDictionary = settings.userDictionary,
         protectedTerms = settings.protectedTerms,
+        enableFuzzyVoiceCorrection = settings.enableFuzzyVoiceCorrection,
+        voiceAliases = settings.voiceAliases,
       )
     }
   }
@@ -483,6 +485,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               protectTechnical = currentSettings.protectTechnicalTerms,
               userDictionary = currentSettings.userDictionary,
               protectedTerms = currentSettings.protectedTerms,
+              enableFuzzyVoiceCorrection = currentSettings.enableFuzzyVoiceCorrection,
+              voiceAliases = currentSettings.voiceAliases,
             )
             _voiceState.value = VoiceUiState.Result(
               engineName = label,
@@ -536,6 +540,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
           protectTechnical = currentSettings.protectTechnicalTerms,
           userDictionary = currentSettings.userDictionary,
           protectedTerms = currentSettings.protectedTerms,
+          enableFuzzyVoiceCorrection = currentSettings.enableFuzzyVoiceCorrection,
+          voiceAliases = currentSettings.voiceAliases,
         )
         _voiceState.value = VoiceUiState.Result(
           engineName = displayEngineName,
@@ -651,6 +657,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun toggleFuzzyVoiceCorrection(enabled: Boolean) {
+    viewModelScope.launch {
+      preferences.update { it.copy(enableFuzzyVoiceCorrection = enabled) }
+    }
+    val updated = _settings.value.copy(enableFuzzyVoiceCorrection = enabled)
+    reprocessActiveVoiceResult(updated)
+  }
+
+  fun addVoiceAlias(heard: String, target: String) {
+    val cleanHeard = heard.trim().lowercase()
+    val cleanTarget = target.trim()
+    if (cleanHeard.isEmpty() || cleanTarget.isEmpty()) return
+    val nextAliases = _settings.value.voiceAliases + (cleanHeard to cleanTarget)
+    viewModelScope.launch {
+      preferences.update { it.copy(voiceAliases = it.voiceAliases + (cleanHeard to cleanTarget)) }
+    }
+    reprocessActiveVoiceResult(_settings.value.copy(voiceAliases = nextAliases))
+    _statusBanner.value = "Alias mémorisé : « $cleanHeard » → « $cleanTarget »."
+  }
+
+  fun removeVoiceAlias(heard: String) {
+    val cleanHeard = heard.trim().lowercase()
+    val nextAliases = _settings.value.voiceAliases - cleanHeard
+    viewModelScope.launch {
+      preferences.update { it.copy(voiceAliases = it.voiceAliases - cleanHeard) }
+    }
+    reprocessActiveVoiceResult(_settings.value.copy(voiceAliases = nextAliases))
+  }
+
+  private fun reprocessActiveVoiceResult(settings: LexBoardSettings) {
+    val current = _voiceState.value
+    if (current is VoiceUiState.Result) {
+      val report = correctionEngine.analyzeAndProcess(
+        text = current.rawText,
+        languageMode = settings.languageMode,
+        englishVariant = settings.englishVariant,
+        postMode = settings.postDictationMode,
+        protectTechnical = settings.protectTechnicalTerms,
+        userDictionary = settings.userDictionary,
+        protectedTerms = settings.protectedTerms,
+        enableFuzzyVoiceCorrection = settings.enableFuzzyVoiceCorrection,
+        voiceAliases = settings.voiceAliases,
+      )
+      _voiceState.value = current.copy(processedText = report.processedText)
+    }
+  }
+
   fun analyzeCustomText(text: String): CorrectionReport =
     correctionEngine.analyzeAndProcess(
       text = text,
@@ -660,6 +713,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       protectTechnical = _settings.value.protectTechnicalTerms,
       userDictionary = _settings.value.userDictionary,
       protectedTerms = _settings.value.protectedTerms,
+      enableFuzzyVoiceCorrection = _settings.value.enableFuzzyVoiceCorrection,
+      voiceAliases = _settings.value.voiceAliases,
     )
 
   fun purgeAllPrivacyData() {

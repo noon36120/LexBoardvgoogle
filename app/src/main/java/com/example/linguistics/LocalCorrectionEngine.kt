@@ -85,30 +85,69 @@ class LocalCorrectionEngine(
     protectTechnical: Boolean = true,
     userDictionary: Set<String> = LexBoardSettings.DEFAULT_USER_TERMS,
     protectedTerms: Set<String> = LexBoardSettings.DEFAULT_PROTECTED_TERMS,
+    enableFuzzyVoiceCorrection: Boolean = true,
+    voiceAliases: Map<String, String> = LexBoardSettings.DEFAULT_VOICE_ALIASES,
   ): CorrectionReport {
-    val tokens = detector.analyze(text, languageMode, protectTechnical, protectedTerms)
-    val dominant = detector.dominantLanguage(tokens, languageMode)
-    val protectedCount = tokens.count { it.isProtected }
-
     if (postMode == PostDictationMode.RAW || text.isBlank()) {
+      val rawTokens = detector.analyze(text, languageMode, protectTechnical, protectedTerms)
       return CorrectionReport(
         originalText = text,
         processedText = text,
-        tokens = tokens,
+        tokens = rawTokens,
         suggestions = emptyList(),
-        protectedCount = protectedCount,
-        dominantLanguage = dominant,
+        protectedCount = rawTokens.count { it.isProtected },
+        dominantLanguage = detector.dominantLanguage(rawTokens, languageMode),
       )
     }
 
     val suggestions = mutableListOf<CorrectionSuggestion>()
     var processed = text
 
+    // Step 0: Explicit personal voice aliases ("heard" -> "written") — active in PUNCTUATED/CORRECTED/FORMATTED
+    val aliasResult = VoiceAliasMatcher.applyAliases(processed, voiceAliases)
+    processed = aliasResult.text
+    aliasResult.replacements.forEach { rep ->
+      suggestions += CorrectionSuggestion(
+        original = rep.from,
+        replacement = rep.to,
+        reason = rep.source,
+        category = "Alias",
+        startIndex = 0,
+        endIndex = 0,
+      )
+    }
+
+    // Step 0b: Guarded fuzzy + French-accent phonetic matching against protected/user terms
+    if (enableFuzzyVoiceCorrection) {
+      val fuzzyResult = VoiceAliasMatcher.applyFuzzyProtectedMatch(
+        text = processed,
+        protectedTerms = protectedTerms,
+        userDictionary = userDictionary,
+      )
+      processed = fuzzyResult.text
+      fuzzyResult.replacements.forEach { rep ->
+        suggestions += CorrectionSuggestion(
+          original = rep.from,
+          replacement = rep.to,
+          reason = rep.source,
+          category = "Phonétique",
+          startIndex = 0,
+          endIndex = 0,
+        )
+      }
+    }
+
+    val tokens = detector.analyze(processed, languageMode, protectTechnical, protectedTerms)
+    val dominant = detector.dominantLanguage(tokens, languageMode)
+    val protectedCount = tokens.count { it.isProtected }
+
     // Step 1: Token-level spell & UK/US suggestions (only in CORRECTED / FORMATTED)
     if (postMode == PostDictationMode.CORRECTED || postMode == PostDictationMode.FORMATTED) {
+      val stepOneInput = processed
+      val tokenSuggestions = mutableListOf<CorrectionSuggestion>()
       val wordRegex = Regex("""[A-Za-zÀ-ÖØ-öø-ÿ0-9_.\-+:/]+""")
       val variantMap = if (englishVariant == EnglishVariant.US) ukToUs else usToUk
-      val matches = wordRegex.findAll(text).toList()
+      val matches = wordRegex.findAll(stepOneInput).toList()
 
       var previousCleanWord = ""
       var previousEnd = -1
@@ -128,7 +167,7 @@ class LocalCorrectionEngine(
 
         // Duplicate word check
         if (lower.length >= 2 && lower == previousCleanWord && match.range.first - previousEnd <= 2) {
-          suggestions += CorrectionSuggestion(
+          tokenSuggestions += CorrectionSuggestion(
             original = word,
             replacement = "",
             reason = "Mot répété consécutivement",
@@ -143,7 +182,7 @@ class LocalCorrectionEngine(
           val frFix = frenchCommonTypos[lower]
           if (frFix != null && frFix != lower) {
             val cased = matchCase(word, frFix)
-            suggestions += CorrectionSuggestion(
+            tokenSuggestions += CorrectionSuggestion(
               original = word,
               replacement = cased,
               reason = "Orthographe / accent français",
@@ -159,7 +198,7 @@ class LocalCorrectionEngine(
           val enFix = englishCommonTypos[lower]
           if (enFix != null) {
             val cased = matchCase(word, enFix)
-            suggestions += CorrectionSuggestion(
+            tokenSuggestions += CorrectionSuggestion(
               original = word,
               replacement = cased,
               reason = "Orthographe anglaise",
@@ -175,7 +214,7 @@ class LocalCorrectionEngine(
           val variantFix = variantMap[lower]
           if (variantFix != null) {
             val cased = matchCase(word, variantFix)
-            suggestions += CorrectionSuggestion(
+            tokenSuggestions += CorrectionSuggestion(
               original = word,
               replacement = cased,
               reason = "Variante ${englishVariant.label}",
@@ -190,9 +229,9 @@ class LocalCorrectionEngine(
         previousEnd = match.range.last + 1
       }
 
-      // Apply non-empty replacement suggestions from end to start
+      // Apply non-empty Step 1 replacement suggestions from end to start
       val sb = StringBuilder(processed)
-      suggestions
+      tokenSuggestions
         .filter { it.replacement.isNotEmpty() }
         .sortedByDescending { it.startIndex }
         .forEach { suggestion ->
@@ -201,6 +240,7 @@ class LocalCorrectionEngine(
           }
         }
       processed = sb.toString()
+      suggestions += tokenSuggestions
     }
 
     // Step 2: Punctuation spacing & basic final punctuation

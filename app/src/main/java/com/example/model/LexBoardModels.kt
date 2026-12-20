@@ -226,6 +226,8 @@ data class LexBoardSettings(
   val resourceSaverMode: Boolean = false,
   val userDictionary: Set<String> = DEFAULT_USER_TERMS,
   val protectedTerms: Set<String> = DEFAULT_PROTECTED_TERMS,
+  val enableFuzzyVoiceCorrection: Boolean = true,
+  val voiceAliases: Map<String, String> = DEFAULT_VOICE_ALIASES,
 ) {
   companion object {
     val DEFAULT_USER_TERMS = setOf(
@@ -242,7 +244,9 @@ data class LexBoardSettings(
       "build.gradle.kts",
       "Ctrl+Shift+Z",
       "GitHub Actions",
+      "Gradle",
       "LexBoardImeService",
+      "README",
       "Whisper.cpp",
       "sherpa-onnx",
       "SpeechRecognizer",
@@ -250,6 +254,12 @@ data class LexBoardSettings(
       "InputMethodService",
       "versionCode",
       "versionName",
+    )
+
+    val DEFAULT_VOICE_ALIASES = linkedMapOf(
+      "gradol" to "Gradle",
+      "ragme" to "README",
+      "lex bord" to "LexBoard",
     )
   }
 }

@@ -453,6 +453,8 @@ class LexBoardImeService :
         protectTechnical = settings.protectTechnicalTerms,
         userDictionary = settings.userDictionary,
         protectedTerms = settings.protectedTerms,
+        enableFuzzyVoiceCorrection = settings.enableFuzzyVoiceCorrection,
+        voiceAliases = settings.voiceAliases,
       )
     } else {
       correctionReport = null
@@ -549,6 +551,8 @@ class LexBoardImeService :
               protectTechnical = settings.protectTechnicalTerms,
               userDictionary = settings.userDictionary,
               protectedTerms = settings.protectedTerms,
+              enableFuzzyVoiceCorrection = settings.enableFuzzyVoiceCorrection,
+              voiceAliases = settings.voiceAliases,
             )
             KeyboardBubbleController.updateVisualState(BubbleVoiceVisualState.IDLE)
             if (shouldAutoCommit && currentInputConnection != null && report.processedText.isNotBlank()) {
@@ -609,6 +613,8 @@ class LexBoardImeService :
           protectTechnical = settings.protectTechnicalTerms,
           userDictionary = settings.userDictionary,
           protectedTerms = settings.protectedTerms,
+          enableFuzzyVoiceCorrection = settings.enableFuzzyVoiceCorrection,
+          voiceAliases = settings.voiceAliases,
         )
         KeyboardBubbleController.updateVisualState(BubbleVoiceVisualState.IDLE)
         if (shouldAutoCommit && currentInputConnection != null && report.processedText.isNotBlank()) {

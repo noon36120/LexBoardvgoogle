@@ -149,7 +149,7 @@ fun KeyboardSandboxScreen(
               color = LexBlueContainer,
             ) {
               Text(
-                text = "0.1.7",
+                text = "0.1.8",
                 style = MaterialTheme.typography.labelSmall,
                 color = LexBluePrimary,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),

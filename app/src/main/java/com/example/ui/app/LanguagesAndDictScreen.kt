@@ -22,6 +22,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
@@ -49,6 +51,7 @@ import com.example.model.DetectedTokenLanguage
 import com.example.model.EnglishVariant
 import com.example.model.LanguageMode
 import com.example.model.LexBoardSettings
+import com.example.ui.theme.LexAmber
 import com.example.ui.theme.LexBlueContainer
 import com.example.ui.theme.LexBluePrimary
 import com.example.ui.theme.LexBlueStrong
@@ -71,14 +74,19 @@ fun LanguagesAndDictScreen(
   onRemoveUserTerm: (String) -> Unit,
   onAddProtectedTerm: (String) -> Unit,
   onRemoveProtectedTerm: (String) -> Unit,
+  onToggleFuzzyVoice: (Boolean) -> Unit,
+  onAddVoiceAlias: (String, String) -> Unit,
+  onRemoveVoiceAlias: (String) -> Unit,
   onAnalyzeText: (String) -> CorrectionReport,
   modifier: Modifier = Modifier,
 ) {
   var analyzerInput by remember {
-    mutableStateOf("Je vais modifier le build.gradle.kts et organise the colour palette avant GitHub Actions.")
+    mutableStateOf("Je lance gradol et j'ouvre le ragme dans build.gradle.kts.")
   }
   var newProtectedTerm by remember { mutableStateOf("") }
   var newUserTerm by remember { mutableStateOf("") }
+  var newAliasHeard by remember { mutableStateOf("") }
+  var newAliasTarget by remember { mutableStateOf("") }
 
   val report = remember(
     analyzerInput,
@@ -88,6 +96,8 @@ fun LanguagesAndDictScreen(
     settings.protectTechnicalTerms,
     settings.protectedTerms,
     settings.userDictionary,
+    settings.enableFuzzyVoiceCorrection,
+    settings.voiceAliases,
   ) {
     onAnalyzeText(analyzerInput)
   }
@@ -267,6 +277,54 @@ fun LanguagesAndDictScreen(
         }
       }
 
+      // Voice Fuzzy + Phonetic Correction Toggle
+      Surface(
+        modifier = Modifier.fillMaxWidth().testTag("fuzzy_voice_card"),
+        shape = RoundedCornerShape(14.dp),
+        color = LexSurface,
+        border = BorderStroke(1.dp, LexOutline),
+      ) {
+        Row(
+          modifier = Modifier.padding(14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = LexBluePrimary, modifier = Modifier.size(20.dp))
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = "Correction floue & phonétique (dictée)",
+              style = MaterialTheme.typography.titleMedium,
+              color = LexTextPrimary,
+            )
+            Text(
+              text = "Corrige automatiquement les variantes proches (ex. gradel / gradul → Gradle) d'après vos mots protégés et votre dictionnaire, sans toucher aux mots courants.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = LexTextSecondary,
+            )
+          }
+          Switch(
+            checked = settings.enableFuzzyVoiceCorrection,
+            onCheckedChange = onToggleFuzzyVoice,
+            modifier = Modifier.testTag("fuzzy_voice_switch"),
+          )
+        }
+      }
+
+      // Personal Voice Aliases Editor ("heard" -> "written")
+      VoiceAliasEditorCard(
+        aliases = settings.voiceAliases,
+        heardValue = newAliasHeard,
+        targetValue = newAliasTarget,
+        onHeardChange = { newAliasHeard = it },
+        onTargetChange = { newAliasTarget = it },
+        onAdd = {
+          onAddVoiceAlias(newAliasHeard, newAliasTarget)
+          newAliasHeard = ""
+          newAliasTarget = ""
+        },
+        onRemove = onRemoveVoiceAlias,
+      )
+
       // Protected Terms Dictionary
       DictionaryEditorCard(
         title = "Mots protégés (jamais modifiés)",
@@ -297,7 +355,132 @@ fun LanguagesAndDictScreen(
         onRemove = onRemoveUserTerm,
       )
 
+      // Honest status note for Whisper.cpp initial_prompt
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = LexSurfaceVariant,
+        border = BorderStroke(1.dp, LexAmber.copy(alpha = 0.45f)),
+      ) {
+        Row(
+          modifier = Modifier.padding(12.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.Top,
+        ) {
+          Icon(Icons.Filled.Info, contentDescription = null, tint = LexAmber, modifier = Modifier.size(18.dp))
+          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = "Indice lexical Whisper (initial_prompt) non disponible",
+              style = MaterialTheme.typography.labelMedium,
+              color = LexAmber,
+            )
+            Text(
+              text = "La bibliothèque précompilée whisper-android 1.0.0 n'expose pas de paramètre de vocabulaire initial. Les couches 1 (flou / phonétique) et 2 (alias vocaux) sont actives dès maintenant ; le prompt natif nécessitera une compilation NDK personnalisée de whisper.cpp.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = LexTextSecondary,
+            )
+          }
+        }
+      }
+
       Spacer(Modifier.height(12.dp))
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VoiceAliasEditorCard(
+  aliases: Map<String, String>,
+  heardValue: String,
+  targetValue: String,
+  onHeardChange: (String) -> Unit,
+  onTargetChange: (String) -> Unit,
+  onAdd: () -> Unit,
+  onRemove: (String) -> Unit,
+) {
+  val sortedAliases = remember(aliases) { aliases.entries.sortedBy { it.key.lowercase() } }
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag("voice_aliases_card"),
+    shape = RoundedCornerShape(14.dp),
+    color = LexSurface,
+    border = BorderStroke(1.dp, LexOutline),
+  ) {
+    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Text(
+        text = "Alias vocaux : entendu → écrit (${sortedAliases.size})",
+        style = MaterialTheme.typography.titleMedium,
+        color = LexTextPrimary,
+      )
+      Text(
+        text = "Remplace automatiquement les erreurs récurrentes de dictée (ex. gradol → Gradle, ragme → README). Vous pouvez aussi apprendre un mot en un appui depuis le banc de test vocal.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = LexTextSecondary,
+      )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        OutlinedTextField(
+          value = heardValue,
+          onValueChange = onHeardChange,
+          label = { Text("Entendu") },
+          placeholder = { Text("ex. ragme") },
+          singleLine = true,
+          modifier = Modifier.weight(1f).testTag("alias_heard_input"),
+        )
+        OutlinedTextField(
+          value = targetValue,
+          onValueChange = onTargetChange,
+          label = { Text("Écrit") },
+          placeholder = { Text("ex. README") },
+          singleLine = true,
+          modifier = Modifier.weight(1f).testTag("alias_target_input"),
+        )
+        Button(
+          onClick = onAdd,
+          enabled = heardValue.isNotBlank() && targetValue.isNotBlank(),
+          colors = ButtonDefaults.buttonColors(containerColor = LexBlueStrong),
+          modifier = Modifier.testTag("alias_add_button"),
+        ) {
+          Icon(Icons.Filled.Add, contentDescription = "Ajouter un alias vocal", modifier = Modifier.size(18.dp))
+        }
+      }
+      if (sortedAliases.isNotEmpty()) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          sortedAliases.forEach { (heard, target) ->
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = LexBlueContainer,
+              border = BorderStroke(1.dp, LexBluePrimary.copy(alpha = 0.45f)),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 10.dp, end = 2.dp),
+              ) {
+                Text(
+                  text = "$heard → $target",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = LexBluePrimary,
+                  fontWeight = FontWeight.Medium,
+                )
+                IconButton(onClick = { onRemove(heard) }) {
+                  Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Supprimer l'alias $heard",
+                    tint = LexTextSecondary,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

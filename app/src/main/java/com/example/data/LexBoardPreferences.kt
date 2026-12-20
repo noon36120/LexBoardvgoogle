@@ -46,7 +46,66 @@ class LexBoardPreferences(private val context: Context) {
     val RESOURCE_SAVER_MODE = booleanPreferencesKey("resource_saver_mode")
     val USER_DICTIONARY = stringSetPreferencesKey("user_dictionary")
     val PROTECTED_TERMS = stringSetPreferencesKey("protected_terms")
+    val ENABLE_FUZZY_VOICE_CORRECTION = booleanPreferencesKey("enable_fuzzy_voice_correction")
+    val VOICE_ALIASES = stringSetPreferencesKey("voice_aliases")
   }
+
+  private fun decodeAliases(raw: Set<String>?): Map<String, String> {
+    if (raw == null) return LexBoardSettings.DEFAULT_VOICE_ALIASES
+    return buildMap {
+      raw.forEach { entry ->
+        val sep = entry.indexOf("=>")
+        if (sep > 0 && sep + 2 < entry.length) {
+          val heard = entry.substring(0, sep).trim().lowercase()
+          val target = entry.substring(sep + 2).trim()
+          if (heard.isNotEmpty() && target.isNotEmpty()) {
+            put(heard, target)
+          }
+        }
+      }
+    }
+  }
+
+  private fun encodeAliases(aliases: Map<String, String>): Set<String> =
+    aliases.entries
+      .mapNotNull { (k, v) ->
+        val heard = k.trim().lowercase().replace("=>", " ")
+        val target = v.trim().replace("=>", " ")
+        if (heard.isEmpty() || target.isEmpty()) null else "$heard=>$target"
+      }
+      .toSet()
+
+  private fun readSettings(prefs: Preferences): LexBoardSettings =
+    LexBoardSettings(
+      languageMode = prefs[Keys.LANGUAGE_MODE]?.let { runCatching { LanguageMode.valueOf(it) }.getOrNull() }
+        ?: LanguageMode.FRENCH,
+      englishVariant = prefs[Keys.ENGLISH_VARIANT]?.let { runCatching { EnglishVariant.valueOf(it) }.getOrNull() }
+        ?: EnglishVariant.UK,
+      voiceOperationMode = prefs[Keys.VOICE_OPERATION_MODE]?.let { runCatching { VoiceOperationMode.valueOf(it) }.getOrNull() }
+        ?: VoiceOperationMode.LOCAL,
+      selectedVoiceEngineId = prefs[Keys.SELECTED_VOICE_ENGINE_ID] ?: "android_speech",
+      whisperModelTier = prefs[Keys.WHISPER_MODEL_TIER] ?: "Tiny",
+      postDictationMode = prefs[Keys.POST_DICTATION_MODE]?.let { runCatching { PostDictationMode.valueOf(it) }.getOrNull() }
+        ?: PostDictationMode.CORRECTED,
+      writingProfile = prefs[Keys.WRITING_PROFILE]?.let { runCatching { WritingProfile.valueOf(it) }.getOrNull() }
+        ?: WritingProfile.TECHNICAL,
+      localOnlyPrivacy = prefs[Keys.LOCAL_ONLY_PRIVACY] ?: true,
+      remoteAudioConsentGranted = prefs[Keys.REMOTE_AUDIO_CONSENT] ?: false,
+      protectTechnicalTerms = prefs[Keys.PROTECT_TECHNICAL_TERMS] ?: true,
+      showUndoInToolbar = prefs[Keys.SHOW_UNDO_IN_TOOLBAR] ?: true,
+      hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
+      keyHeightScale = (prefs[Keys.KEY_HEIGHT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
+      keySpacingDp = (prefs[Keys.KEY_SPACING_DP] ?: 5).coerceIn(2, 10),
+      clipboardHistoryEnabled = prefs[Keys.CLIPBOARD_HISTORY_ENABLED] ?: true,
+      clipboardRetentionCount = (prefs[Keys.CLIPBOARD_RETENTION_COUNT] ?: 20).coerceIn(5, 50),
+      autoUnloadModelsOnLowRam = prefs[Keys.AUTO_UNLOAD_LOW_RAM] ?: true,
+      resourceSaverMode = prefs[Keys.RESOURCE_SAVER_MODE] ?: false,
+      userDictionary = prefs[Keys.USER_DICTIONARY] ?: LexBoardSettings.DEFAULT_USER_TERMS,
+      protectedTerms = prefs[Keys.PROTECTED_TERMS] ?: LexBoardSettings.DEFAULT_PROTECTED_TERMS,
+      enableFuzzyVoiceCorrection = prefs[Keys.ENABLE_FUZZY_VOICE_CORRECTION] ?: true,
+      voiceAliases = runCatching { decodeAliases(prefs[Keys.VOICE_ALIASES]) }
+        .getOrDefault(LexBoardSettings.DEFAULT_VOICE_ALIASES),
+    )
 
   val settingsFlow: Flow<LexBoardSettings> = context.lexBoardDataStore.data
     .catch { error ->
@@ -56,65 +115,11 @@ class LexBoardPreferences(private val context: Context) {
         throw error
       }
     }
-    .map { prefs ->
-      LexBoardSettings(
-        languageMode = prefs[Keys.LANGUAGE_MODE]?.let { runCatching { LanguageMode.valueOf(it) }.getOrNull() }
-          ?: LanguageMode.FRENCH,
-        englishVariant = prefs[Keys.ENGLISH_VARIANT]?.let { runCatching { EnglishVariant.valueOf(it) }.getOrNull() }
-          ?: EnglishVariant.UK,
-        voiceOperationMode = prefs[Keys.VOICE_OPERATION_MODE]?.let { runCatching { VoiceOperationMode.valueOf(it) }.getOrNull() }
-          ?: VoiceOperationMode.LOCAL,
-        selectedVoiceEngineId = prefs[Keys.SELECTED_VOICE_ENGINE_ID] ?: "android_speech",
-        whisperModelTier = prefs[Keys.WHISPER_MODEL_TIER] ?: "Tiny",
-        postDictationMode = prefs[Keys.POST_DICTATION_MODE]?.let { runCatching { PostDictationMode.valueOf(it) }.getOrNull() }
-          ?: PostDictationMode.CORRECTED,
-        writingProfile = prefs[Keys.WRITING_PROFILE]?.let { runCatching { WritingProfile.valueOf(it) }.getOrNull() }
-          ?: WritingProfile.TECHNICAL,
-        localOnlyPrivacy = prefs[Keys.LOCAL_ONLY_PRIVACY] ?: true,
-        remoteAudioConsentGranted = prefs[Keys.REMOTE_AUDIO_CONSENT] ?: false,
-        protectTechnicalTerms = prefs[Keys.PROTECT_TECHNICAL_TERMS] ?: true,
-        showUndoInToolbar = prefs[Keys.SHOW_UNDO_IN_TOOLBAR] ?: true,
-        hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
-        keyHeightScale = (prefs[Keys.KEY_HEIGHT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
-        keySpacingDp = (prefs[Keys.KEY_SPACING_DP] ?: 5).coerceIn(2, 10),
-        clipboardHistoryEnabled = prefs[Keys.CLIPBOARD_HISTORY_ENABLED] ?: true,
-        clipboardRetentionCount = (prefs[Keys.CLIPBOARD_RETENTION_COUNT] ?: 20).coerceIn(5, 50),
-        autoUnloadModelsOnLowRam = prefs[Keys.AUTO_UNLOAD_LOW_RAM] ?: true,
-        resourceSaverMode = prefs[Keys.RESOURCE_SAVER_MODE] ?: false,
-        userDictionary = prefs[Keys.USER_DICTIONARY] ?: LexBoardSettings.DEFAULT_USER_TERMS,
-        protectedTerms = prefs[Keys.PROTECTED_TERMS] ?: LexBoardSettings.DEFAULT_PROTECTED_TERMS,
-      )
-    }
+    .map(::readSettings)
 
   suspend fun update(transform: (LexBoardSettings) -> LexBoardSettings) {
     context.lexBoardDataStore.edit { prefs ->
-      val current = LexBoardSettings(
-        languageMode = prefs[Keys.LANGUAGE_MODE]?.let { runCatching { LanguageMode.valueOf(it) }.getOrNull() }
-          ?: LanguageMode.FRENCH,
-        englishVariant = prefs[Keys.ENGLISH_VARIANT]?.let { runCatching { EnglishVariant.valueOf(it) }.getOrNull() }
-          ?: EnglishVariant.UK,
-        voiceOperationMode = prefs[Keys.VOICE_OPERATION_MODE]?.let { runCatching { VoiceOperationMode.valueOf(it) }.getOrNull() }
-          ?: VoiceOperationMode.LOCAL,
-        selectedVoiceEngineId = prefs[Keys.SELECTED_VOICE_ENGINE_ID] ?: "android_speech",
-        whisperModelTier = prefs[Keys.WHISPER_MODEL_TIER] ?: "Tiny",
-        postDictationMode = prefs[Keys.POST_DICTATION_MODE]?.let { runCatching { PostDictationMode.valueOf(it) }.getOrNull() }
-          ?: PostDictationMode.CORRECTED,
-        writingProfile = prefs[Keys.WRITING_PROFILE]?.let { runCatching { WritingProfile.valueOf(it) }.getOrNull() }
-          ?: WritingProfile.TECHNICAL,
-        localOnlyPrivacy = prefs[Keys.LOCAL_ONLY_PRIVACY] ?: true,
-        remoteAudioConsentGranted = prefs[Keys.REMOTE_AUDIO_CONSENT] ?: false,
-        protectTechnicalTerms = prefs[Keys.PROTECT_TECHNICAL_TERMS] ?: true,
-        showUndoInToolbar = prefs[Keys.SHOW_UNDO_IN_TOOLBAR] ?: true,
-        hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
-        keyHeightScale = (prefs[Keys.KEY_HEIGHT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
-        keySpacingDp = (prefs[Keys.KEY_SPACING_DP] ?: 5).coerceIn(2, 10),
-        clipboardHistoryEnabled = prefs[Keys.CLIPBOARD_HISTORY_ENABLED] ?: true,
-        clipboardRetentionCount = (prefs[Keys.CLIPBOARD_RETENTION_COUNT] ?: 20).coerceIn(5, 50),
-        autoUnloadModelsOnLowRam = prefs[Keys.AUTO_UNLOAD_LOW_RAM] ?: true,
-        resourceSaverMode = prefs[Keys.RESOURCE_SAVER_MODE] ?: false,
-        userDictionary = prefs[Keys.USER_DICTIONARY] ?: LexBoardSettings.DEFAULT_USER_TERMS,
-        protectedTerms = prefs[Keys.PROTECTED_TERMS] ?: LexBoardSettings.DEFAULT_PROTECTED_TERMS,
-      )
+      val current = readSettings(prefs)
       val next = transform(current)
       prefs[Keys.LANGUAGE_MODE] = next.languageMode.name
       prefs[Keys.ENGLISH_VARIANT] = next.englishVariant.name
@@ -136,6 +141,8 @@ class LexBoardPreferences(private val context: Context) {
       prefs[Keys.RESOURCE_SAVER_MODE] = next.resourceSaverMode
       prefs[Keys.USER_DICTIONARY] = next.userDictionary
       prefs[Keys.PROTECTED_TERMS] = next.protectedTerms
+      prefs[Keys.ENABLE_FUZZY_VOICE_CORRECTION] = next.enableFuzzyVoiceCorrection
+      prefs[Keys.VOICE_ALIASES] = encodeAliases(next.voiceAliases)
     }
   }
 
@@ -145,6 +152,8 @@ class LexBoardPreferences(private val context: Context) {
       prefs[Keys.REMOTE_AUDIO_CONSENT] = false
       prefs[Keys.USER_DICTIONARY] = LexBoardSettings.DEFAULT_USER_TERMS
       prefs[Keys.PROTECTED_TERMS] = LexBoardSettings.DEFAULT_PROTECTED_TERMS
+      prefs[Keys.ENABLE_FUZZY_VOICE_CORRECTION] = true
+      prefs[Keys.VOICE_ALIASES] = encodeAliases(LexBoardSettings.DEFAULT_VOICE_ALIASES)
     }
   }
 }

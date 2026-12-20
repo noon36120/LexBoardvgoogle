@@ -22,19 +22,27 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -85,8 +93,90 @@ fun VoiceAndCompareScreen(
   onDeleteModel: (InstalledVoiceModel) -> Unit,
   onStartStopDictation: () -> Unit,
   onInsertDictatedText: (String) -> Unit,
+  onAddVoiceAlias: (String, String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  var aliasDialogHeard by remember { mutableStateOf<String?>(null) }
+  var aliasDialogTarget by remember { mutableStateOf("") }
+
+  aliasDialogHeard?.let { heard ->
+    val quickTargets = remember(settings.protectedTerms, settings.userDictionary) {
+      (settings.protectedTerms + settings.userDictionary)
+        .filter { it.isNotBlank() && it.length <= 24 }
+        .distinctBy { it.lowercase() }
+        .sortedBy { it.lowercase() }
+        .take(10)
+    }
+    AlertDialog(
+      onDismissRequest = { aliasDialogHeard = null },
+      title = { Text("Mémoriser une correction vocale") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = "Chaque fois que la dictée entend « $heard », LexBoard écrira le mot choisi ci-dessous.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = LexTextSecondary,
+          )
+          OutlinedTextField(
+            value = aliasDialogTarget,
+            onValueChange = { aliasDialogTarget = it },
+            label = { Text("Écrire à la place") },
+            placeholder = { Text("ex. Gradle, README…") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("quick_alias_target_input"),
+          )
+          if (quickTargets.isNotEmpty()) {
+            Text(
+              text = "Choix rapide :",
+              style = MaterialTheme.typography.labelSmall,
+              color = LexTextSecondary,
+            )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              quickTargets.forEach { term ->
+                Surface(
+                  modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { aliasDialogTarget = term },
+                  shape = RoundedCornerShape(8.dp),
+                  color = if (aliasDialogTarget.equals(term, ignoreCase = true)) LexEmeraldContainer else LexSurfaceVariant,
+                  border = BorderStroke(1.dp, if (aliasDialogTarget.equals(term, ignoreCase = true)) LexEmerald else LexOutline),
+                ) {
+                  Text(
+                    text = term,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (aliasDialogTarget.equals(term, ignoreCase = true)) LexEmerald else LexTextPrimary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            onAddVoiceAlias(heard, aliasDialogTarget)
+            aliasDialogHeard = null
+            aliasDialogTarget = ""
+          },
+          enabled = aliasDialogTarget.isNotBlank(),
+          modifier = Modifier.testTag("quick_alias_save_button"),
+        ) {
+          Text("Mémoriser")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { aliasDialogHeard = null }) {
+          Text("Annuler")
+        }
+      },
+    )
+  }
+
   Column(
     modifier = modifier
       .fillMaxSize()
@@ -337,8 +427,17 @@ fun VoiceAndCompareScreen(
               )
             }
             is VoiceUiState.Result -> {
+              val rawWords = remember(voiceState.rawText) {
+                Regex("""[\p{L}\p{N}]+""")
+                  .findAll(voiceState.rawText)
+                  .map { it.value }
+                  .filter { it.length >= 2 }
+                  .distinctBy { it.lowercase() }
+                  .take(12)
+                  .toList()
+              }
               Surface(shape = RoundedCornerShape(10.dp), color = LexSurfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                   val timing = voiceState.processingTimeMs?.let { " · $it ms" }.orEmpty()
                   Text(
                     text = "Transcrit avec : ${voiceState.engineName}$timing",
@@ -347,6 +446,45 @@ fun VoiceAndCompareScreen(
                   )
                   Text("Brut : ${voiceState.rawText}", style = MaterialTheme.typography.bodyMedium, color = LexTextSecondary)
                   Text("Traité : ${voiceState.processedText}", style = MaterialTheme.typography.bodyLarge, color = LexTextPrimary)
+                  if (rawWords.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, tint = LexBluePrimary, modifier = Modifier.size(14.dp))
+                        Text(
+                          text = "Touchez un mot mal compris pour mémoriser sa correction :",
+                          style = MaterialTheme.typography.labelSmall,
+                          color = LexTextSecondary,
+                        )
+                      }
+                      FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                      ) {
+                        rawWords.forEach { word ->
+                          val existingAlias = settings.voiceAliases[word.lowercase()]
+                          Surface(
+                            modifier = Modifier
+                              .minimumInteractiveComponentSize()
+                              .clickable {
+                                aliasDialogHeard = word
+                                aliasDialogTarget = existingAlias.orEmpty()
+                              }
+                              .testTag("learn_word_${word.lowercase()}"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (existingAlias != null) LexBlueContainer else LexSurface,
+                            border = BorderStroke(1.dp, if (existingAlias != null) LexBluePrimary else LexOutline),
+                          ) {
+                            Text(
+                              text = if (existingAlias != null) "$word → $existingAlias" else word,
+                              style = MaterialTheme.typography.labelSmall,
+                              color = if (existingAlias != null) LexBluePrimary else LexTextPrimary,
+                              modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                            )
+                          }
+                        }
+                      }
+                    }
+                  }
                   Button(onClick = { onInsertDictatedText(voiceState.processedText) }) {
                     Text("Envoyer dans la zone de saisie")
                   }

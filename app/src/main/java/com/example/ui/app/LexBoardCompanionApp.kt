@@ -335,6 +335,9 @@ fun LexBoardCompanionApp(
               onRemoveUserTerm = viewModel::removeUserTerm,
               onAddProtectedTerm = viewModel::addProtectedTerm,
               onRemoveProtectedTerm = viewModel::removeProtectedTerm,
+              onToggleFuzzyVoice = viewModel::toggleFuzzyVoiceCorrection,
+              onAddVoiceAlias = viewModel::addVoiceAlias,
+              onRemoveVoiceAlias = viewModel::removeVoiceAlias,
               onAnalyzeText = viewModel::analyzeCustomText,
             )
 
@@ -369,6 +372,7 @@ fun LexBoardCompanionApp(
                 viewModel.insertDictatedText(text)
                 currentTab = CompanionTab.KEYBOARD
               },
+              onAddVoiceAlias = viewModel::addVoiceAlias,
             )
 
             CompanionTab.PRIVACY -> PrivacyAndMemoryScreen(
