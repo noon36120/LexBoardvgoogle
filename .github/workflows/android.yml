@@ -1,4 +1,4 @@
-# Généré par GithubXplorer (« Configurer la compilation ») le 21/12/2026.
+# Modèle GithubXplorer v2 — généré par « Configurer la compilation » le 21/12/2026.
 # Modèle commun à tous les projets : la signature est ajoutée par le workflow
 # (script d'initialisation Gradle), aucune modification du Gradle n'est nécessaire.
 # Les lignes « GX> » forment le résumé affiché en tête du log dans GithubXplorer.
@@ -35,7 +35,8 @@ jobs:
         id: keys
         shell: bash
         run: |
-          set -uo pipefail
+          # GitHub lance les étapes en mode strict (-e, pipefail) : désactivé ici, chaque cas est traité à la main.
+          set +e +o pipefail
           KEY_DIR="$RUNNER_TEMP/gx-cles"
           mkdir -p "$KEY_DIR"
           chmod 700 "$KEY_DIR"
@@ -150,6 +151,8 @@ jobs:
       - name: Lire la version du projet
         shell: bash
         run: |
+          # Une recherche sans résultat ne doit pas arrêter l'étape.
+          set +e +o pipefail
           gx() { echo "GX> $*"; echo "- $*" >> "$GITHUB_STEP_SUMMARY"; }
           GF="app/build.gradle.kts"
           [ -f "$GF" ] || GF="app/build.gradle"
@@ -179,9 +182,11 @@ jobs:
           $G ${GX_INIT:-} :app:assembleDebug --stacktrace
           echo "::endgroup::"
 
+
       - name: Vérifier la signature des APK
         shell: bash
         run: |
+          set +e +o pipefail
           gx() { echo "GX> $*"; echo "- $*" >> "$GITHUB_STEP_SUMMARY"; }
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n1)"
