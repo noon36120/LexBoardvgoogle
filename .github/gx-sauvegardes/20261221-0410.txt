@@ -1,0 +1,2 @@
+# Sauvegarde GithubXplorer du 20261221-0410 (Configurer la compilation)
+modifie|.github/workflows/android.yml
